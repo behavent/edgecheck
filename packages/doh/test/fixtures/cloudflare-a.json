@@ -1,0 +1,7 @@
+{
+  "Status": 0,
+  "Answer": [
+    {"name": "a.canary.behavent.io", "type": 1, "TTL": 120, "data": "198.51.100.7"},
+    {"name": "a.canary.behavent.io", "type": 5, "TTL": 120, "data": "edge.alias.example"}
+  ]
+}
