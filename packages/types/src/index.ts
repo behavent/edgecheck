@@ -63,7 +63,7 @@ export interface Finding {
   level: SeverityLevel;
   confidence: number;
   reason: string;
-  evidence?: Record<string, unknown>;
+  evidence?: object;
   recommendedActions: string[];
 }
 

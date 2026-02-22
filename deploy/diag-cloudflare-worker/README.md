@@ -1,3 +1,52 @@
-# Cloudflare Worker diag endpoint
+# EdgeCheck diag endpoint (Cloudflare Worker)
 
-Set `ALLOWED_ORIGINS` as comma-separated origins and deploy with Wrangler.
+Minimal Worker that responds to EdgeCheck’s diag probe: GET `/v1/ping` returns JSON with `"ok": true` so the probe reports a healthy endpoint (no redirect, no HTML, `bodyShape: 'json-ok'`).
+
+## Deploy
+
+1. **Install Wrangler** (if needed):
+   ```bash
+   pnpm add -D wrangler
+   # or: pnpm dlx wrangler --version
+   ```
+
+2. **Log in to Cloudflare**:
+   ```bash
+   pnpm wrangler login
+   ```
+
+3. **Configure** `wrangler.toml`:
+   - Set `ALLOWED_ORIGINS` to the origins that may call this from the browser (comma-separated), or leave empty for server-only use (e.g. Next.js API route). Example: `ALLOWED_ORIGINS = "https://yourapp.com,https://localhost:3000"`
+
+4. **Deploy**:
+   ```bash
+   cd deploy/diag-cloudflare-worker
+   pnpm wrangler deploy
+   ```
+
+   You’ll get a URL like `https://edgecheck-diag.<your-subdomain>.workers.dev`. Use `https://<that-host>/v1/ping` as `diagEndpoint` in EdgeCheck.
+
+## Custom domain (e.g. diag.behavent.io)
+
+1. In **Cloudflare Dashboard** → **Workers & Pages** → open **edgecheck-diag** → **Settings** → **Domains & Routes**.
+2. **Add** a route: e.g. `diag.behavent.io/*` and assign the worker.
+3. Ensure the zone for `behavent.io` is on Cloudflare so the route is valid.
+4. Use `https://diag.behavent.io/v1/ping` as `diagEndpoint`.
+
+## Endpoints
+
+| Path        | Method | Response |
+|------------|--------|----------|
+| `/v1/ping` | GET    | `{"ok":true,"nonce":"…","ts":…}` — use this as EdgeCheck’s `diagEndpoint`. |
+| `/healthz` | GET    | Plain text `ok` — optional health check. |
+
+Query params `nonce` and `cb` from the client are accepted; `nonce` is echoed in the JSON body.
+
+## EdgeCheck config
+
+```ts
+await runEdgeCheck({
+  canaryDomain: 'canary.behavent.io',
+  diagEndpoint: 'https://diag.behavent.io/v1/ping'  // or your workers.dev URL
+});
+```
