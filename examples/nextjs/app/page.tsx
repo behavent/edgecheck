@@ -1,15 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import type { EdgeCheckConfig, EdgeCheckReport } from '@edgecheck/core';
+import { useMemo, useState } from 'react';
+import type { EdgeCheckConfig, EdgeCheckReport, Finding } from '@edgecheck/core';
 
 const defaultConfig: EdgeCheckConfig = {
-  canaryDomain: 'canary.behavent.io',
-  diagEndpoint: 'https://diag.behavent.io/v1/ping',
-  expectedCanaries: [
-    { name: 'a.canary.behavent.io', expectedA: ['203.0.113.10'] },
-    { name: 'b.canary.behavent.io', expectedA: ['203.0.113.11'] }
-  ]
+  canaryDomain: process.env.NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN || 'canary.behavent.io',
+  diagEndpoint: process.env.NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT || 'https://diag.behavent.io/v1/ping',
+  connectivityUrls: (process.env.NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS || 'https://diag.behavent.io/v1/ping')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
 };
 
 export default function Home() {
@@ -20,6 +20,7 @@ export default function Home() {
   const run = async () => {
     setBusy(true);
     setError(null);
+    setReport(null);
     try {
       const res = await fetch('/api/edgecheck', {
         method: 'POST',
@@ -27,12 +28,7 @@ export default function Home() {
         body: JSON.stringify(defaultConfig)
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = data.error ?? `Request failed: ${res.status}`;
-        const details = data.details ? ` — ${data.details}` : '';
-        const code = data.code ? ` [${data.code}]` : '';
-        throw new Error(`${msg}${code}${details}`);
-      }
+      if (!res.ok) throw new Error(data.error ?? `Request failed: ${res.status}`);
       setReport(data as EdgeCheckReport);
     } catch (e) {
       setError((e as Error).message);
@@ -41,27 +37,41 @@ export default function Home() {
     }
   };
 
+  const findingsByCategory = useMemo(() => {
+    const grouped: Record<string, Finding[]> = {};
+    for (const finding of report?.findings ?? []) {
+      grouped[finding.category] = grouped[finding.category] ?? [];
+      grouped[finding.category].push(finding);
+    }
+    return grouped;
+  }, [report]);
+
   return (
     <main style={{ fontFamily: 'sans-serif', maxWidth: 900, margin: '0 auto', padding: 24 }}>
       <h1>EdgeCheck Demo</h1>
       <button onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run EdgeCheck'}</button>
-      {error && (
-        <div style={{ color: 'crimson', marginTop: 8 }}>
-          <strong>Error</strong>
-          <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{error}</p>
-        </div>
-      )}
+      {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {report && (
         <div>
-          <h2>Overall: <span>{report.overallLevel.toUpperCase()}</span></h2>
-          <h3>Findings</h3>
-          <ul>{report.findings.map((f, i) => <li key={i}>{f.level} [{f.category}] - {f.reason}</li>)}</ul>
-          <h3>Probe Timings</h3>
-          <ul>{report.timings.map((t) => <li key={t.probe}>{t.probe}: {t.durationMs.toFixed(1)}ms</li>)}</ul>
-          <h3>Probe States</h3>
-          <ul>
-            {Object.entries(report.probes).map(([name, probe]) => <li key={name}>{name}: {probe.state}</li>)}
-          </ul>
+          <p style={{ background: '#fff7cc', padding: 8 }}>Limitations: {report.limitations.join(' ')}</p>
+          <h2>Overall: <span>{report.level.toUpperCase()}</span> ({Math.round(report.confidence * 100)}% confidence)</h2>
+          <p>{report.summary}</p>
+
+          <h3>Probe Progress</h3>
+          <ul>{report.probeSummary.map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>
+
+          <h3>Findings by Category</h3>
+          {Object.keys(findingsByCategory).length === 0 && <p>No findings.</p>}
+          {Object.entries(findingsByCategory).map(([category, items]) => (
+            <div key={category}>
+              <h4>{category}</h4>
+              <ul>{items.map((f, i) => <li key={`${category}-${i}`}>{f.level} - {f.reason}</li>)}</ul>
+            </div>
+          ))}
+
+          <h3>Skipped Probes</h3>
+          <ul>{report.skipped.map((s) => <li key={s.probeId}>{s.probeId}: {s.reason}</li>)}</ul>
+
           <button onClick={() => navigator.clipboard.writeText(JSON.stringify(report, null, 2))}>Copy JSON</button>
         </div>
       )}
