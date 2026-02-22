@@ -1,6 +1,19 @@
-import type { CaptivePortalEvidence, Finding } from '@edgecheck/types';
+import type { CaptivePortalEvidence, Finding, NetworkType } from '@edgecheck/types';
 
 const PORTAL_KEYWORDS = ['login', 'sign in', 'captive', 'accept terms', 'wi-fi'];
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function asNetworkType(value: unknown): NetworkType | undefined {
+  if (value === 'residential' || value === 'mobile' || value === 'hosting' || value === 'corporate' || value === 'unknown') return value;
+  return undefined;
+}
 
 export function classifyPortalEvidence(evidence: CaptivePortalEvidence): Finding[] {
   const findings: Finding[] = [];
@@ -90,10 +103,13 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
       ts: typeof parsed?.ts === 'string' ? parsed.ts : undefined,
       diagNetworkContext: parsed?.edgecheck?.network
         ? {
-            asn: parsed.edgecheck.network.asn,
-            org: parsed.edgecheck.network.org,
-            networkType: parsed.edgecheck.network.type,
-            confidence: parsed.edgecheck.network.confidence,
+            asn: asNumber(parsed.edgecheck.network.asn),
+            org: asString(parsed.edgecheck.network.org),
+            country: asString(parsed.edgecheck.network.country),
+            region: asString(parsed.edgecheck.network.region),
+            city: asString(parsed.edgecheck.network.city),
+            networkType: asNetworkType(parsed.edgecheck.network.networkType),
+            confidence: asNumber(parsed.edgecheck.network.confidence),
             sources: ['diagEndpoint']
           }
         : undefined,

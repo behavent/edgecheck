@@ -98,15 +98,15 @@ export default function Home() {
           </ul>
 
           {report.networkContext && (
-            <>
-              <h3>Network Context</h3>
+            <section style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+              <h3 style={{ marginTop: 0 }}>Network Context</h3>
               <ul>
-                <li>ASN: {report.networkContext.asn ?? 'n/a'}</li>
-                <li>Org: {report.networkContext.org ?? 'n/a'}</li>
-                <li>Type: {report.networkContext.networkType ?? 'unknown'}</li>
-                <li>Confidence: {report.networkContext.confidence ?? 'n/a'}</li>
+                <li>ASN / Org: {report.networkContext.asn ?? 'n/a'}{report.networkContext.org ? ` — ${report.networkContext.org}` : ''}</li>
+                <li>Location: {[report.networkContext.country, report.networkContext.region, report.networkContext.city].filter(Boolean).join(' / ') || 'n/a'}</li>
+                <li>Network Type: {report.networkContext.networkType ?? 'unknown'} ({Math.round((report.networkContext.confidence ?? 0) * 100)}%)</li>
               </ul>
-            </>
+              <p style={{ marginBottom: 0, fontSize: 13, color: '#555' }}>Derived from edge metadata; no IP is stored or displayed.</p>
+            </section>
           )}
 
           <h3>Privacy relay likely</h3>
