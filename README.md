@@ -3,11 +3,11 @@
 Browser-safe network integrity probe monorepo (Apache-2.0).
 
 ## What it is
-- Client-side probing toolkit to detect **possible** DNS/portal/proxy anomalies.
-- Heuristic, non-invasive checks using browser-safe APIs only.
+- Client-side probing toolkit for possible DNS, captive portal, proxy, and connectivity anomalies.
+- Heuristic and non-invasive checks using browser-safe APIs only.
 
 ## What it is not
-- Not packet capture, not privileged host inspection, not telemetry ingestion.
+- Not packet capture, not privileged host inspection, and not telemetry ingestion.
 - Not a guarantee of compromise detection.
 
 ## Packages
@@ -31,28 +31,20 @@ import { runEdgeCheck } from '@edgecheck/core';
 const report = await runEdgeCheck({
   canaryDomain: 'canary.behavent.io',
   diagEndpoint: 'https://diag.behavent.io/v1/ping',
-  dohResolvers: ['cloudflare', 'google']
+  connectivityUrls: ['https://diag.behavent.io/v1/ping'],
+  includeQuad9: false
 });
-```
-
-If `diagEndpoint` is omitted, portal/proxy/connectivity/stability are marked `skipped`.
-
-## Monorepo commands
-```bash
-pnpm test
-pnpm build
-pnpm typecheck
 ```
 
 ## Demo
 ```bash
-pnpm --filter edgecheck-nextjs-example dev
+node scripts/setup-demo.mjs
+cd examples/nextjs && pnpm dev
 ```
-Open http://localhost:3000 and click **Run EdgeCheck**.
 
-## Default example assumptions
-- canaryDomain: `canary.behavent.io`
-- diagEndpoint: `https://diag.behavent.io/v1/ping`
-- expected canaries: `a.canary.behavent.io`, `b.canary.behavent.io`
+Environment variables:
+- `NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN`
+- `NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT`
+- `NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS` (comma-separated)
 
-The demo still runs if canaries are unresolved or config is partial; skipped probes are shown explicitly.
+If `diagEndpoint` is omitted, portal/proxy/connectivity/stability probes are explicitly marked as skipped.

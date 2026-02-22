@@ -13,6 +13,7 @@ export interface EdgeCheckConfig {
   expectedCanaries?: CanaryExpectation[];
   connectivityUrls?: string[];
   dohResolvers?: ResolverId[];
+  includeQuad9?: boolean;
   timeoutsMs?: { doh?: number; fetch?: number };
   runs?: { diagPing?: number };
 }
@@ -31,23 +32,16 @@ export interface DnsQuestion {
 
 export interface DnsWireJson {
   Status: number;
-  TC?: boolean;
-  RD?: boolean;
-  RA?: boolean;
-  AD?: boolean;
-  CD?: boolean;
-  Question?: DnsQuestion[];
   Answer?: DnsAnswer[];
-  Authority?: DnsAnswer[];
   Comment?: string;
 }
 
 export interface DnsProbeResult {
   resolverId: ResolverId;
   query: string;
-  type: 'A' | 'AAAA';
   status: number;
   ips: string[];
+  ipv6: string[];
   cnameChain: string[];
   ttl?: number;
   raw?: unknown;
@@ -69,11 +63,12 @@ export interface Finding {
 
 export interface CaptivePortalEvidence {
   status?: number;
-  redirected: boolean;
-  finalUrl?: string;
+  redirectChainLength: number;
+  finalOrigin?: string;
   contentType?: string | null;
   headerMarkers: string[];
   bodyShape?: 'json-ok' | 'html' | 'unexpected' | 'empty';
+  portalKeywords?: string[];
 }
 
 export interface ProbeStatus<T = Record<string, unknown>> {
@@ -83,15 +78,31 @@ export interface ProbeStatus<T = Record<string, unknown>> {
 
 export interface ConnectivityResult {
   url: string;
-  result: 'ok' | 'dns-like-failure' | 'tls-like-failure' | 'blocked' | 'timeout' | 'unknown';
+  result: 'ok' | 'dns-like-failure' | 'tls-like-failure' | 'http-blocked' | 'timeout' | 'unknown';
   status?: number;
   error?: string;
 }
 
+export interface ProbeSummaryItem {
+  probeId: string;
+  state: 'ok' | 'warning' | 'error' | 'skipped';
+  reason: string;
+}
+
+export interface SkippedProbe {
+  probeId: string;
+  reason: string;
+}
+
 export interface EdgeCheckReport {
-  overallLevel: SeverityLevel;
+  level: SeverityLevel;
+  summary: string;
+  confidence: number;
   findings: Finding[];
+  probeSummary: ProbeSummaryItem[];
+  skipped: SkippedProbe[];
   limitations: string[];
+  recommendedActions: string[];
   timings: ProbeTiming[];
   probes: {
     dns: ProbeStatus<{ records: DnsProbeResult[] }>;
@@ -100,6 +111,6 @@ export interface EdgeCheckReport {
     captivePortal: ProbeStatus<CaptivePortalEvidence>;
     connectivity: ProbeStatus<{ checks: ConnectivityResult[] }>;
     proxyHeuristics: ProbeStatus<{ markers: string[] }>;
-    stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number }>;
+    stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }>;
   };
 }

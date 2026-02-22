@@ -9,22 +9,22 @@ const ENDPOINTS: Record<ResolverId, string> = {
 export function normalizeDohResponse(
   resolverId: ResolverId,
   query: string,
-  type: 'A' | 'AAAA',
   payload: DnsWireJson,
   includeRaw = false
 ): DnsProbeResult {
   const answers = payload.Answer ?? [];
-  const ips = answers.filter((a) => a.type === (type === 'A' ? 1 : 28)).map((a) => a.data);
+  const ips = answers.filter((a) => a.type === 1).map((a) => a.data);
+  const ipv6 = answers.filter((a) => a.type === 28).map((a) => a.data);
   const cnameChain = answers.filter((a) => a.type === 5).map((a) => a.data);
-  const ttl = answers.length > 0 ? Math.min(...answers.map((a) => a.TTL ?? Number.MAX_SAFE_INTEGER)) : undefined;
+  const ttlCandidates = answers.map((a) => a.TTL).filter((ttl): ttl is number => typeof ttl === 'number');
   return {
     resolverId,
     query,
-    type,
     status: payload.Status,
     ips,
+    ipv6,
     cnameChain,
-    ttl: Number.isFinite(ttl ?? NaN) ? ttl : undefined,
+    ttl: ttlCandidates.length ? Math.min(...ttlCandidates) : undefined,
     raw: includeRaw ? payload : undefined
   };
 }
@@ -32,17 +32,11 @@ export function normalizeDohResponse(
 export async function runDohQuery(
   resolverId: ResolverId,
   name: string,
-  recordType: 'A' | 'AAAA',
   timeoutMs = 2500
 ): Promise<DnsProbeResult> {
   const url = new URL(ENDPOINTS[resolverId]);
-  if (resolverId === 'google') {
-    url.searchParams.set('name', name);
-    url.searchParams.set('type', recordType);
-  } else {
-    url.searchParams.set('name', name);
-    url.searchParams.set('type', recordType);
-  }
+  url.searchParams.set('name', name);
+  url.searchParams.set('type', 'A');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -53,7 +47,7 @@ export async function runDohQuery(
       cache: 'no-store'
     });
     const json = (await res.json()) as DnsWireJson;
-    return normalizeDohResponse(resolverId, name, recordType, json);
+    return normalizeDohResponse(resolverId, name, json);
   } finally {
     clearTimeout(timeout);
   }
