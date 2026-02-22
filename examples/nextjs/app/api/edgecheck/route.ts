@@ -6,6 +6,11 @@ function parseConnectivity(envValue: string | undefined): string[] {
   return raw.split(',').map((v) => v.trim()).filter(Boolean);
 }
 
+function parseBoolean(value: string | undefined, fallback: boolean): boolean {
+  if (value == null) return fallback;
+  return value.toLowerCase() === 'true';
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -20,7 +25,19 @@ export async function POST(request: Request) {
       dohResolvers: config.dohResolvers,
       includeQuad9: config.includeQuad9,
       timeoutsMs: config.timeoutsMs,
-      runs: config.runs
+      runs: config.runs,
+      policy: {
+        mode: config.policy?.mode ?? (process.env.NEXT_PUBLIC_EDGECHK_MODE === 'deep' ? 'deep' : 'safe'),
+        allowWebrtc: config.policy?.allowWebrtc ?? parseBoolean(process.env.NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC, false),
+        allowThirdPartyConnectivityUrls:
+          config.policy?.allowThirdPartyConnectivityUrls ?? parseBoolean(process.env.NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY, false),
+        disableOnCorporate: config.policy?.disableOnCorporate ?? true
+      },
+      webrtc: {
+        enabled: config.webrtc?.enabled,
+        stunUrls: config.webrtc?.stunUrls,
+        timeoutMs: config.webrtc?.timeoutMs
+      }
     };
 
     const report = await runEdgeCheck(fullConfig);

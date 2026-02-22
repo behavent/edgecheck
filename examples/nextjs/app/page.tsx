@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react';
 import type { EdgeCheckConfig, EdgeCheckReport, Finding } from '@edgecheck/core';
 
-const defaultConfig: EdgeCheckConfig = {
+const envDefaultMode = process.env.NEXT_PUBLIC_EDGECHK_MODE === 'deep' ? 'deep' : 'safe';
+const envAllowWebrtc = process.env.NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC === 'true';
+const envAllowThirdParty = process.env.NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY === 'true';
+
+const baseConfig: EdgeCheckConfig = {
   canaryDomain: process.env.NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN || 'canary.behavent.io',
   diagEndpoint: process.env.NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT || 'https://diag.behavent.io/v1/ping',
   connectivityUrls: (process.env.NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS || 'https://diag.behavent.io/v1/ping')
@@ -16,16 +20,29 @@ export default function Home() {
   const [report, setReport] = useState<EdgeCheckReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'safe' | 'deep'>(envDefaultMode);
+  const [allowWebrtc, setAllowWebrtc] = useState(envAllowWebrtc);
+  const [allowThirdParty, setAllowThirdParty] = useState(envAllowThirdParty);
+  const [showDetails, setShowDetails] = useState(false);
 
   const run = async () => {
     setBusy(true);
     setError(null);
     setReport(null);
     try {
+      const config: EdgeCheckConfig = {
+        ...baseConfig,
+        policy: {
+          mode,
+          allowWebrtc,
+          allowThirdPartyConnectivityUrls: allowThirdParty,
+          disableOnCorporate: true
+        }
+      };
       const res = await fetch('/api/edgecheck', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(defaultConfig)
+        body: JSON.stringify(config)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? `Request failed: ${res.status}`);
@@ -49,6 +66,22 @@ export default function Home() {
   return (
     <main style={{ fontFamily: 'sans-serif', maxWidth: 900, margin: '0 auto', padding: 24 }}>
       <h1>EdgeCheck Demo</h1>
+      <p>Non-invasive by default (SAFE mode). DEEP mode enables opt-in heuristics with greater privacy impact.</p>
+      <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+        <label>
+          Mode:{' '}
+          <select value={mode} onChange={(e) => setMode(e.target.value as 'safe' | 'deep')}>
+            <option value='safe'>SAFE (default)</option>
+            <option value='deep'>DEEP (opt-in)</option>
+          </select>
+        </label>
+        <label>
+          <input type='checkbox' checked={allowWebrtc} onChange={(e) => setAllowWebrtc(e.target.checked)} /> Enable WebRTC egress check
+        </label>
+        <label>
+          <input type='checkbox' checked={allowThirdParty} onChange={(e) => setAllowThirdParty(e.target.checked)} /> Allow third-party connectivity URLs
+        </label>
+      </div>
       <button onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run EdgeCheck'}</button>
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {report && (
@@ -56,6 +89,31 @@ export default function Home() {
           <p style={{ background: '#fff7cc', padding: 8 }}>Limitations: {report.limitations.join(' ')}</p>
           <h2>Overall: <span>{report.level.toUpperCase()}</span> ({Math.round(report.confidence * 100)}% confidence)</h2>
           <p>{report.summary}</p>
+
+          <h3>Policy Applied</h3>
+          <ul>
+            <li>Mode: {report.mode}</li>
+            <li>WebRTC allowed: {String(report.policyApplied.allowWebrtc)}</li>
+            <li>Third-party connectivity allowed: {String(report.policyApplied.allowThirdPartyConnectivityUrls)}</li>
+          </ul>
+
+          {report.networkContext && (
+            <>
+              <h3>Network Context</h3>
+              <ul>
+                <li>ASN: {report.networkContext.asn ?? 'n/a'}</li>
+                <li>Org: {report.networkContext.org ?? 'n/a'}</li>
+                <li>Type: {report.networkContext.networkType ?? 'unknown'}</li>
+                <li>Confidence: {report.networkContext.confidence ?? 'n/a'}</li>
+              </ul>
+            </>
+          )}
+
+          <h3>Privacy relay likely</h3>
+          <p>
+            Level: {report.indicators?.privacyRelayLikely?.level ?? 'none'} ({Math.round((report.indicators?.privacyRelayLikely?.confidence ?? 0) * 100)}%)
+          </p>
+          <ul>{(report.indicators?.privacyRelayLikely?.reasons ?? []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
 
           <h3>Probe Progress</h3>
           <ul>{report.probeSummary.map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>
@@ -69,8 +127,13 @@ export default function Home() {
             </div>
           ))}
 
-          <h3>Skipped Probes</h3>
-          <ul>{report.skipped.map((s) => <li key={s.probeId}>{s.probeId}: {s.reason}</li>)}</ul>
+          <h3>Skipped/Gated Probes</h3>
+          <ul>{report.skipped.map((s, i) => <li key={`${s.probeId}-${i}`}>{s.probeId}: {s.reason}</li>)}</ul>
+
+          <label>
+            <input type='checkbox' checked={showDetails} onChange={(e) => setShowDetails(e.target.checked)} /> Show details (local only)
+          </label>
+          {showDetails && <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(report, null, 2)}</pre>}
 
           <button onClick={() => navigator.clipboard.writeText(JSON.stringify(report, null, 2))}>Copy JSON</button>
         </div>

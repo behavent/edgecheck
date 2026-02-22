@@ -32,9 +32,37 @@ const report = await runEdgeCheck({
   canaryDomain: 'canary.behavent.io',
   diagEndpoint: 'https://diag.behavent.io/v1/ping',
   connectivityUrls: ['https://diag.behavent.io/v1/ping'],
-  includeQuad9: false
+  policy: {
+    mode: 'safe',
+    allowWebrtc: false,
+    allowThirdPartyConnectivityUrls: false,
+    disableOnCorporate: true
+  }
 });
 ```
+
+## Probe modes and privacy
+
+- **SAFE mode (default):** minimal non-invasive probes.
+- **DEEP mode (opt-in):** adds optional WebRTC egress indicator and expanded connectivity checks.
+- Corporate/managed network context can gate invasive probes when `disableOnCorporate=true`.
+- Report claims are conservative ("likely", "indicator", "heuristic").
+- OSS does not upload telemetry.
+
+## Optional network context from diag endpoint
+
+EdgeCheck can parse optional extended diag fields when present:
+
+```json
+{
+  "edgecheck": {
+    "network": { "asn": 12345, "org": "Example", "type": "hosting", "confidence": 0.9 },
+    "privacyRelay": { "level": "medium", "confidence": 0.7, "reasonCodes": ["example"] }
+  }
+}
+```
+
+The OSS reference diag endpoint is intentionally constrained and does not need to provide ASN/VPN enrichment. If you self-host a richer private diag service, EdgeCheck will surface these optional fields.
 
 ## Demo
 ```bash
@@ -46,5 +74,8 @@ Environment variables:
 - `NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN`
 - `NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT`
 - `NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS` (comma-separated)
+- `NEXT_PUBLIC_EDGECHK_MODE` (`safe` or `deep`)
+- `NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC` (`true` or `false`)
+- `NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY` (`true` or `false`)
 
 If `diagEndpoint` is omitted, portal/proxy/connectivity/stability probes are explicitly marked as skipped.
