@@ -1,0 +1,119 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+  .:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.1
+        version: 22.10.1
+      typescript:
+        specifier: ^5.6.3
+        version: 5.6.3
+      vitest:
+        specifier: ^2.1.5
+        version: 2.1.5
+
+  deploy/diag-aws-lambda:
+    devDependencies:
+      '@types/aws-lambda':
+        specifier: ^8.10.145
+        version: 8.10.145
+      typescript:
+        specifier: ^5.6.3
+        version: 5.6.3
+
+  deploy/diag-cloudflare-worker:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.20241112.0
+        version: 4.20241112.0
+      typescript:
+        specifier: ^5.6.3
+        version: 5.6.3
+
+  examples/nextjs:
+    dependencies:
+      '@edgecheck/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      next:
+        specifier: 15.0.3
+        version: 15.0.3
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: 18.3.1
+        version: 18.3.1
+    devDependencies:
+      '@types/react':
+        specifier: 18.3.12
+        version: 18.3.12
+      '@types/react-dom':
+        specifier: 18.3.1
+        version: 18.3.1
+      typescript:
+        specifier: ^5.6.3
+        version: 5.6.3
+
+  packages/captive-portal:
+    dependencies:
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/core:
+    dependencies:
+      '@edgecheck/captive-portal':
+        specifier: workspace:*
+        version: link:../captive-portal
+      '@edgecheck/dns-anomaly':
+        specifier: workspace:*
+        version: link:../dns-anomaly
+      '@edgecheck/doh':
+        specifier: workspace:*
+        version: link:../doh
+      '@edgecheck/proxy-heuristics':
+        specifier: workspace:*
+        version: link:../proxy-heuristics
+      '@edgecheck/scoring':
+        specifier: workspace:*
+        version: link:../scoring
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/dns-anomaly:
+    dependencies:
+      '@edgecheck/doh':
+        specifier: workspace:*
+        version: link:../doh
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/doh:
+    dependencies:
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/proxy-heuristics:
+    dependencies:
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/scoring:
+    dependencies:
+      '@edgecheck/types':
+        specifier: workspace:*
+        version: link:../types
+
+  packages/types: {}
+
+packages: {}
