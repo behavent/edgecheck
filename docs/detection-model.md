@@ -8,10 +8,13 @@ When provided by the configured `diagEndpoint`, EdgeCheck can surface optional n
 
 - ASN
 - organization
+- coarse location metadata (`country`, optional `region`/`city`)
 - inferred network type (`residential`, `mobile`, `hosting`, `corporate`, `unknown`)
 - confidence and sources
 
-Open-source EdgeCheck **does not require** these fields and the OSS reference diag service remains intentionally constrained.
+Open-source EdgeCheck **does not require** these fields. The reference Cloudflare Worker can optionally provide ASN/org/location fields from `request.cf` edge metadata.
+
+This context is informational and heuristic, and should not be used as definitive attribution.
 
 ## Safe vs Deep probe modes
 

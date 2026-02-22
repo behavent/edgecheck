@@ -1,6 +1,6 @@
 # EdgeCheck diag endpoint (Cloudflare Worker)
 
-Minimal Worker that responds to EdgeCheck’s diag probe: GET `/v1/ping` returns JSON with `"ok": true` so the probe reports a healthy endpoint (no redirect, no HTML, `bodyShape: 'json-ok'`).
+Minimal Worker that responds to EdgeCheck’s diag probe: GET `/v1/ping` returns JSON with `"ok": true` plus optional privacy-safe network metadata derived from Cloudflare `request.cf` (ASN/org/location/network type heuristic) so the probe reports a healthy endpoint (no redirect, no HTML, `bodyShape: 'json-ok'`).
 
 ## Deploy
 
@@ -37,7 +37,7 @@ Minimal Worker that responds to EdgeCheck’s diag probe: GET `/v1/ping` returns
 
 | Path        | Method | Response |
 |------------|--------|----------|
-| `/v1/ping` | GET    | `{"ok":true,"nonce":"…","ts":…}` — use this as EdgeCheck’s `diagEndpoint`. |
+| `/v1/ping` | GET    | `{"ok":true,"nonce":"…","ts":"…","edgecheck":{"network":{...}}}` and `X-EdgeCheck-Diag: v1` header. |
 | `/healthz` | GET    | Plain text `ok` — optional health check. |
 
 Query params `nonce` and `cb` from the client are accepted; `nonce` is echoed in the JSON body.
@@ -50,3 +50,20 @@ await runEdgeCheck({
   diagEndpoint: 'https://diag.behavent.io/v1/ping'  // or your workers.dev URL
 });
 ```
+
+
+## Network metadata (heuristic, optional)
+
+`/v1/ping` may include:
+
+- `edgecheck.network.asn`
+- `edgecheck.network.org`
+- `edgecheck.network.country` (ISO country code)
+- `edgecheck.network.region`
+- `edgecheck.network.city`
+- `edgecheck.network.networkType` (`residential` | `mobile` | `hosting` | `corporate` | `unknown`)
+- `edgecheck.network.confidence` (`0..1`)
+
+Classification is best-effort from `request.cf` metadata and org/ASN keyword heuristics. It is informational only and **must not** be treated as definitive attribution.
+
+Privacy: the worker intentionally does **not** return client IP headers (for example `CF-Connecting-IP`) or any raw IP in the JSON payload.
