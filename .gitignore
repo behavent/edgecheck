@@ -1,0 +1,7 @@
+node_modules
+coverage
+.next
+dist
+*.tfstate
+*.tfstate.backup
+.terraform
