@@ -2,5 +2,6 @@ name = "edgecheck-diag"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
 
+# Optional: comma-separated origins for CORS when calling from the browser. Leave empty for server-only (e.g. Next.js API).
 [vars]
-ALLOWED_ORIGINS = "https://example.com"
+ALLOWED_ORIGINS = ""

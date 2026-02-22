@@ -1,9 +1,11 @@
 import type {
+  CaptivePortalEvidence,
   ConnectivityResult,
   DnsProbeResult,
   EdgeCheckConfig,
   EdgeCheckReport,
   Finding,
+  ProbeStatus,
   ProbeTiming,
   ResolverId
 } from '@edgecheck/types';
@@ -64,10 +66,10 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     limitations.push('Fixed canary comparisons skipped because expectedCanaries was not provided.');
   }
 
-  let captivePortal = { state: 'skipped' as const, details: { redirected: false, headerMarkers: [] as string[] } };
-  let connectivity = { state: 'skipped' as const, details: { checks: [] as ConnectivityResult[] } };
-  let proxy = { state: 'skipped' as const, details: { markers: [] as string[] } };
-  let stability = { state: 'skipped' as const, details: { samplesMs: [] as number[], jitterMs: 0, varianceMs: 0 } };
+  let captivePortal: ProbeStatus<CaptivePortalEvidence> = { state: 'skipped', details: { redirected: false, headerMarkers: [] } };
+  let connectivity: ProbeStatus<{ checks: ConnectivityResult[] }> = { state: 'skipped', details: { checks: [] } };
+  let proxy: ProbeStatus<{ markers: string[] }> = { state: 'skipped', details: { markers: [] } };
+  let stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number }> = { state: 'skipped', details: { samplesMs: [], jitterMs: 0, varianceMs: 0 } };
 
   if (config.diagEndpoint) {
     const tp = performance.now();

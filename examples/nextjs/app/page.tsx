@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { runEdgeCheck, type EdgeCheckConfig, type EdgeCheckReport } from '@edgecheck/core';
+import type { EdgeCheckConfig, EdgeCheckReport } from '@edgecheck/core';
 
 const defaultConfig: EdgeCheckConfig = {
   canaryDomain: 'canary.behavent.io',
@@ -21,8 +21,19 @@ export default function Home() {
     setBusy(true);
     setError(null);
     try {
-      const result = await runEdgeCheck(defaultConfig);
-      setReport(result);
+      const res = await fetch('/api/edgecheck', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(defaultConfig)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error ?? `Request failed: ${res.status}`;
+        const details = data.details ? ` — ${data.details}` : '';
+        const code = data.code ? ` [${data.code}]` : '';
+        throw new Error(`${msg}${code}${details}`);
+      }
+      setReport(data as EdgeCheckReport);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -34,7 +45,12 @@ export default function Home() {
     <main style={{ fontFamily: 'sans-serif', maxWidth: 900, margin: '0 auto', padding: 24 }}>
       <h1>EdgeCheck Demo</h1>
       <button onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run EdgeCheck'}</button>
-      {error && <p style={{ color: 'crimson' }}>{error}</p>}
+      {error && (
+        <div style={{ color: 'crimson', marginTop: 8 }}>
+          <strong>Error</strong>
+          <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{error}</p>
+        </div>
+      )}
       {report && (
         <div>
           <h2>Overall: <span>{report.overallLevel.toUpperCase()}</span></h2>
