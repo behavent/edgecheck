@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "redirected": true,
+  "finalUrl": "https://portal.local/login",
+  "contentType": "text/html",
+  "headerMarkers": ["via"],
+  "bodyShape": "html"
+}
