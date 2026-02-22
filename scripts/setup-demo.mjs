@@ -8,8 +8,11 @@ const rl = createInterface({ input, output });
 const canaryDomain = (await rl.question('Canary domain [canary.behavent.io]: ')).trim() || 'canary.behavent.io';
 const diagEndpoint = (await rl.question('Diag endpoint [https://diag.behavent.io/v1/ping]: ')).trim() || 'https://diag.behavent.io/v1/ping';
 const connectivityUrls = (await rl.question('Connectivity URLs (comma-separated, optional): ')).trim();
+const mode = ((await rl.question('Default mode safe|deep [safe]: ')).trim() || 'safe').toLowerCase() === 'deep' ? 'deep' : 'safe';
+const allowWebrtc = ((await rl.question('Allow WebRTC by default? true|false [false]: ')).trim() || 'false').toLowerCase() === 'true';
+const allowThirdParty = ((await rl.question('Allow third-party connectivity URLs by default? true|false [false]: ')).trim() || 'false').toLowerCase() === 'true';
 
-if (existsSync(target) ) {
+if (existsSync(target)) {
   const overwrite = (await rl.question('.env.local exists. Overwrite? (y/N): ')).trim().toLowerCase();
   if (overwrite !== 'y') {
     console.log('Aborted without changes.');
@@ -21,7 +24,10 @@ if (existsSync(target) ) {
 const lines = [
   `NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN=${canaryDomain}`,
   `NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT=${diagEndpoint}`,
-  `NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS=${connectivityUrls || diagEndpoint}`
+  `NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS=${connectivityUrls || diagEndpoint}`,
+  `NEXT_PUBLIC_EDGECHK_MODE=${mode}`,
+  `NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC=${allowWebrtc}`,
+  `NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY=${allowThirdParty}`
 ];
 
 writeFileSync(target, `${lines.join('\n')}\n`, 'utf8');

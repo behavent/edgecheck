@@ -1,15 +1,98 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runEdgeCheck } from '../src/index';
+import { parseWebrtcCandidate, runEdgeCheck } from '../src/index';
+
+function dohResponse() {
+  return { json: async () => ({ Status: 0, Answer: [{ name: 'x', type: 1, data: '1.1.1.1' }] }) };
+}
 
 describe('runEdgeCheck', () => {
   it('includes skipped probes when diagEndpoint missing', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ json: async () => ({ Status: 3, Answer: [] }) });
+    const fetchMock = vi.fn().mockResolvedValue(dohResponse());
     vi.stubGlobal('fetch', fetchMock as any);
 
     const report = await runEdgeCheck({ canaryDomain: 'canary.example' });
     expect(report.skipped.some((s) => s.probeId === 'captivePortal')).toBe(true);
     expect(report.probeSummary.some((p) => p.state === 'skipped')).toBe(true);
 
+    vi.unstubAllGlobals();
+  });
+
+  it('parses optional diag extensions', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        redirected: false,
+        url: 'https://diag.example/v1/ping',
+        headers: new Headers({ 'content-type': 'application/json', via: 'proxy' }),
+        text: async () => JSON.stringify({
+          ok: true,
+          edgecheck: {
+            network: { asn: 64500, org: 'Example ISP', type: 'hosting', confidence: 0.9 },
+            privacyRelay: { level: 'medium', confidence: 0.8, reasonCodes: ['diag_signal'] }
+          }
+        })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const report = await runEdgeCheck({ canaryDomain: 'canary.example', diagEndpoint: 'https://diag.example/v1/ping' });
+    expect(report.networkContext?.asn).toBe(64500);
+    expect(report.indicators?.privacyRelayLikely?.level).toBe('medium');
+    vi.unstubAllGlobals();
+  });
+
+  it('gates third-party connectivity URLs by default', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        ok: true,
+        redirected: false,
+        url,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({ ok: true })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const report = await runEdgeCheck({
+      canaryDomain: 'canary.example',
+      diagEndpoint: 'https://diag.example/v1/ping',
+      connectivityUrls: ['https://diag.example/v1/ping', 'https://third.party/ping']
+    });
+
+    expect(report.probes.connectivity.details.checks.length).toBe(1);
+    expect(report.skipped.some((s) => s.reason.includes('third-party URL not allowed'))).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('applies corporate gating in deep mode', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        ok: true,
+        redirected: false,
+        url,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({ ok: true, edgecheck: { network: { type: 'corporate' } } })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const report = await runEdgeCheck({
+      canaryDomain: 'canary.example',
+      diagEndpoint: 'https://diag.example/v1/ping',
+      policy: { mode: 'deep', allowWebrtc: true, allowThirdPartyConnectivityUrls: true, disableOnCorporate: true },
+      connectivityUrls: ['https://third.party/ping']
+    });
+
+    expect(report.policyApplied.gatedProbes.some((p) => p.probeId === 'webrtcEgress')).toBe(true);
+    expect(report.probes.webrtcEgress.state).toBe('skipped');
     vi.unstubAllGlobals();
   });
 
@@ -21,5 +104,14 @@ describe('runEdgeCheck', () => {
       runs: { diagPing: 1 }
     });
     expect(report.probes.captivePortal.details.headerMarkers).toBeDefined();
+  });
+});
+
+describe('WebRTC helpers', () => {
+  it('parses srflx candidate without exposing raw IP', () => {
+    const parsed = parseWebrtcCandidate('candidate:0 1 UDP 2122252543 203.0.113.24 5000 typ srflx raddr 0.0.0.0 rport 0');
+    expect(parsed.type).toBe('srflx');
+    expect(parsed.addressHint).toBe('203.0.x.x');
+    expect(parsed.addressHint).not.toContain('113.24');
   });
 });

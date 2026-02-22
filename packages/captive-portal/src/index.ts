@@ -68,6 +68,15 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
     const finalOrigin = res.url ? new URL(res.url).origin : undefined;
     const redirectChainLength = res.redirected ? 1 : 0;
 
+    let parsed: any;
+    if (contentType?.includes('application/json')) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = undefined;
+      }
+    }
+
     return {
       status: res.status,
       redirectChainLength,
@@ -75,7 +84,26 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
       contentType,
       headerMarkers,
       bodyShape,
-      portalKeywords
+      portalKeywords,
+      diagOk: parsed?.ok,
+      nonce: typeof parsed?.nonce === 'string' ? parsed.nonce : undefined,
+      ts: typeof parsed?.ts === 'string' ? parsed.ts : undefined,
+      diagNetworkContext: parsed?.edgecheck?.network
+        ? {
+            asn: parsed.edgecheck.network.asn,
+            org: parsed.edgecheck.network.org,
+            networkType: parsed.edgecheck.network.type,
+            confidence: parsed.edgecheck.network.confidence,
+            sources: ['diagEndpoint']
+          }
+        : undefined,
+      diagPrivacyRelay: parsed?.edgecheck?.privacyRelay
+        ? {
+            level: parsed.edgecheck.privacyRelay.level,
+            confidence: parsed.edgecheck.privacyRelay.confidence,
+            reasonCodes: Array.isArray(parsed.edgecheck.privacyRelay.reasonCodes) ? parsed.edgecheck.privacyRelay.reasonCodes : []
+          }
+        : undefined
     };
   } finally {
     clearTimeout(t);
