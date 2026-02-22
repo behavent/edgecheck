@@ -78,6 +78,9 @@ export interface Finding {
 export interface NetworkContext {
   asn?: number;
   org?: string;
+  country?: string;
+  region?: string;
+  city?: string;
   networkType?: NetworkType;
   confidence?: number;
   sources?: string[];
