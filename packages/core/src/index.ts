@@ -46,7 +46,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     gatedProbes: []
   };
 
-  const resolvers = config.includeQuad9 ? [...DEFAULT_RESOLVERS, 'quad9'] : (config.dohResolvers?.length ? config.dohResolvers : DEFAULT_RESOLVERS);
+  const resolvers: ResolverId[] = config.includeQuad9 ? [...DEFAULT_RESOLVERS, 'quad9'] : (config.dohResolvers?.length ? config.dohResolvers : DEFAULT_RESOLVERS);
   const dohTimeout = config.timeoutsMs?.doh ?? 2500;
   const fetchTimeout = config.timeoutsMs?.fetch ?? 3000;
   const dnsRecords: DnsProbeResult[] = [];
@@ -202,7 +202,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
 
     const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
       probeId,
-      state: probe.state,
+      state: probe.state as ProbeSummaryItem['state'],
       reason: probe.state === 'skipped' ? (skipped.find((s) => s.probeId === probeId)?.reason ?? 'not run') : probe.state
     }));
 
@@ -220,7 +220,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       limitations,
       recommendedActions,
       timings,
-      probes
+      probes: probes as EdgeCheckReport['probes']
     };
   }
 
@@ -246,7 +246,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
 
   const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
     probeId,
-    state: probe.state,
+    state: probe.state as ProbeSummaryItem['state'],
     reason: probe.state === 'skipped' ? (skipped.find((s) => s.probeId === probeId)?.reason ?? 'not run') : probe.state
   }));
 
@@ -262,7 +262,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     limitations,
     recommendedActions,
     timings,
-    probes
+    probes: probes as EdgeCheckReport['probes']
   };
 }
 
