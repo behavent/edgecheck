@@ -29,7 +29,7 @@ describe('runEdgeCheck', () => {
         text: async () => JSON.stringify({
           ok: true,
           edgecheck: {
-            network: { asn: 64500, org: 'Example ISP', type: 'hosting', confidence: 0.9 },
+            network: { asn: 64500, org: 'Example ISP', country: 'US', region: 'CA', city: 'Los Angeles', networkType: 'hosting', confidence: 0.9 },
             privacyRelay: { level: 'medium', confidence: 0.8, reasonCodes: ['diag_signal'] }
           }
         })
@@ -38,7 +38,16 @@ describe('runEdgeCheck', () => {
     vi.stubGlobal('fetch', fetchMock as any);
 
     const report = await runEdgeCheck({ canaryDomain: 'canary.example', diagEndpoint: 'https://diag.example/v1/ping' });
-    expect(report.networkContext?.asn).toBe(64500);
+    expect(report.networkContext).toEqual({
+      asn: 64500,
+      org: 'Example ISP',
+      country: 'US',
+      region: 'CA',
+      city: 'Los Angeles',
+      networkType: 'hosting',
+      confidence: 0.9,
+      sources: ['diagEndpoint']
+    });
     expect(report.indicators?.privacyRelayLikely?.level).toBe('medium');
     vi.unstubAllGlobals();
   });
@@ -79,7 +88,7 @@ describe('runEdgeCheck', () => {
         redirected: false,
         url,
         headers: new Headers({ 'content-type': 'application/json' }),
-        text: async () => JSON.stringify({ ok: true, edgecheck: { network: { type: 'corporate' } } })
+        text: async () => JSON.stringify({ ok: true, edgecheck: { network: { networkType: 'corporate' } } })
       };
     });
     vi.stubGlobal('fetch', fetchMock as any);
@@ -93,6 +102,46 @@ describe('runEdgeCheck', () => {
 
     expect(report.policyApplied.gatedProbes.some((p) => p.probeId === 'webrtcEgress')).toBe(true);
     expect(report.probes.webrtcEgress.state).toBe('skipped');
+    vi.unstubAllGlobals();
+  });
+
+
+
+  it('does not expose raw IP-like fields in network context', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        redirected: false,
+        url: 'https://diag.example/v1/ping',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({
+          ok: true,
+          edgecheck: {
+            network: {
+              asn: 64500,
+              org: 'Example ISP',
+              country: 'US',
+              region: 'CA',
+              city: 'Los Angeles',
+              networkType: 'residential',
+              confidence: 0.7,
+              ip: '203.0.113.24',
+              connectingIp: '203.0.113.24'
+            }
+          }
+        })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const report = await runEdgeCheck({ canaryDomain: 'canary.example', diagEndpoint: 'https://diag.example/v1/ping' });
+    const contextKeys = Object.keys(report.networkContext ?? {});
+    expect(contextKeys).not.toContain('ip');
+    expect(contextKeys).not.toContain('connectingIp');
+    expect(JSON.stringify(report)).not.toContain('203.0.113.24');
+
     vi.unstubAllGlobals();
   });
 
