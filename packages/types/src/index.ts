@@ -1,5 +1,8 @@
 export type ResolverId = 'cloudflare' | 'google' | 'quad9';
 export type SeverityLevel = 'info' | 'low' | 'medium' | 'high';
+export type ProbeImpact = 'low' | 'medium';
+export type EdgeCheckMode = 'safe' | 'deep';
+export type NetworkType = 'residential' | 'mobile' | 'hosting' | 'corporate' | 'unknown';
 
 export interface CanaryExpectation {
   name: string;
@@ -16,6 +19,17 @@ export interface EdgeCheckConfig {
   includeQuad9?: boolean;
   timeoutsMs?: { doh?: number; fetch?: number };
   runs?: { diagPing?: number };
+  policy?: {
+    mode?: EdgeCheckMode;
+    disableOnCorporate?: boolean;
+    allowWebrtc?: boolean;
+    allowThirdPartyConnectivityUrls?: boolean;
+  };
+  webrtc?: {
+    enabled?: boolean;
+    stunUrls?: string[];
+    timeoutMs?: number;
+  };
 }
 
 export interface DnsAnswer {
@@ -61,6 +75,14 @@ export interface Finding {
   recommendedActions: string[];
 }
 
+export interface NetworkContext {
+  asn?: number;
+  org?: string;
+  networkType?: NetworkType;
+  confidence?: number;
+  sources?: string[];
+}
+
 export interface CaptivePortalEvidence {
   status?: number;
   redirectChainLength: number;
@@ -69,6 +91,15 @@ export interface CaptivePortalEvidence {
   headerMarkers: string[];
   bodyShape?: 'json-ok' | 'html' | 'unexpected' | 'empty';
   portalKeywords?: string[];
+  diagOk?: boolean;
+  nonce?: string;
+  ts?: string;
+  diagNetworkContext?: NetworkContext;
+  diagPrivacyRelay?: {
+    level?: 'none' | 'low' | 'medium' | 'high';
+    confidence?: number;
+    reasonCodes?: string[];
+  };
 }
 
 export interface ProbeStatus<T = Record<string, unknown>> {
@@ -94,10 +125,32 @@ export interface SkippedProbe {
   reason: string;
 }
 
+export interface PolicyApplied {
+  disableOnCorporate: boolean;
+  allowWebrtc: boolean;
+  allowThirdPartyConnectivityUrls: boolean;
+  gatedProbes: Array<{ probeId: string; reason: string }>;
+}
+
 export interface EdgeCheckReport {
   level: SeverityLevel;
   summary: string;
   confidence: number;
+  mode: EdgeCheckMode;
+  policyApplied: PolicyApplied;
+  networkContext?: NetworkContext;
+  indicators?: {
+    privacyRelayLikely?: {
+      level: 'none' | 'low' | 'medium' | 'high';
+      confidence: number;
+      reasons: string[];
+    };
+    webrtcEgressMismatch?: {
+      detected: boolean;
+      confidence: number;
+      details?: { diagHint?: string; webrtcHint?: string };
+    };
+  };
   findings: Finding[];
   probeSummary: ProbeSummaryItem[];
   skipped: SkippedProbe[];
@@ -112,5 +165,14 @@ export interface EdgeCheckReport {
     connectivity: ProbeStatus<{ checks: ConnectivityResult[] }>;
     proxyHeuristics: ProbeStatus<{ markers: string[] }>;
     stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }>;
+    webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>;
   };
+}
+
+export interface ProbeDefinition {
+  probeId: string;
+  impact: ProbeImpact;
+  requiresDeepMode: boolean;
+  requiresWebrtcAllowed: boolean;
+  mayContactThirdParties: boolean;
 }

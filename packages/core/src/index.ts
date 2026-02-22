@@ -3,8 +3,10 @@ import type {
   ConnectivityResult,
   DnsProbeResult,
   EdgeCheckConfig,
+  EdgeCheckMode,
   EdgeCheckReport,
   Finding,
+  PolicyApplied,
   ProbeStatus,
   ProbeSummaryItem,
   ProbeTiming,
@@ -20,6 +22,8 @@ export * from '@edgecheck/types';
 
 const DEFAULT_RESOLVERS: ResolverId[] = ['cloudflare', 'google'];
 const DEFAULT_CONNECTIVITY_URLS = ['https://diag.behavent.io/v1/ping'];
+const DEFAULT_STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
+
 
 export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckReport> {
   const findings: Finding[] = [];
@@ -27,8 +31,20 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   const skipped: SkippedProbe[] = [];
   const limitations: string[] = [
     'Results are heuristic signals from browser-safe APIs and are not guarantees.',
-    'No privileged packet capture, host firewall telemetry, or native DNS stack inspection is performed.'
+    'No privileged packet capture, host firewall telemetry, or native DNS stack inspection is performed.',
+    'WebRTC egress checks are best-effort and may be unavailable when STUN is blocked or browser privacy features are enabled.'
   ];
+
+  const mode: EdgeCheckMode = config.policy?.mode ?? 'safe';
+  const disableOnCorporate = config.policy?.disableOnCorporate ?? true;
+  const allowThirdPartyConnectivityUrls = config.policy?.allowThirdPartyConnectivityUrls ?? false;
+  const allowWebrtc = mode === 'deep' && (config.policy?.allowWebrtc ?? false) && (config.webrtc?.enabled ?? true);
+  const policyApplied: PolicyApplied = {
+    disableOnCorporate,
+    allowWebrtc,
+    allowThirdPartyConnectivityUrls,
+    gatedProbes: []
+  };
 
   const resolvers = config.includeQuad9 ? [...DEFAULT_RESOLVERS, 'quad9'] : (config.dohResolvers?.length ? config.dohResolvers : DEFAULT_RESOLVERS);
   const dohTimeout = config.timeoutsMs?.doh ?? 2500;
@@ -67,10 +83,16 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   let stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }> = {
     state: 'skipped', details: { samplesMs: [], jitterMs: 0, varianceMs: 0, averageMs: 0 }
   };
+  let webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }> = {
+    state: 'skipped', details: { srflxCandidateCount: 0 }
+  };
 
+  let networkContext: EdgeCheckReport['networkContext'];
   if (config.diagEndpoint) {
     const tp = performance.now();
     const evidence = await runDiagFetch(config.diagEndpoint, fetchTimeout);
+    networkContext = evidence.diagNetworkContext;
+
     const portalFindings = classifyPortalEvidence(evidence);
     findings.push(...portalFindings);
     captivePortal = { state: portalFindings.length ? 'warning' : 'ok', details: evidence };
@@ -80,13 +102,45 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     if (pr.finding) findings.push(pr.finding);
     proxy = { state: pr.markers.length ? 'warning' : 'ok', details: { markers: pr.markers } };
 
-    const urls = config.connectivityUrls?.length ? config.connectivityUrls : DEFAULT_CONNECTIVITY_URLS;
+    const corporateManaged = networkContext?.networkType === 'corporate' && disableOnCorporate;
+    const diagOrigin = new URL(config.diagEndpoint).origin;
+    const requestedUrls = config.connectivityUrls?.length ? config.connectivityUrls : DEFAULT_CONNECTIVITY_URLS;
+    const allowedUrls: string[] = [];
+    for (const url of requestedUrls) {
+      let shareDiagOrigin = false;
+      try {
+        shareDiagOrigin = new URL(url).origin === diagOrigin;
+      } catch {
+        skipped.push({ probeId: 'connectivity', reason: `invalid connectivity URL: ${url}` });
+        continue;
+      }
+      if (!allowThirdPartyConnectivityUrls && !shareDiagOrigin) {
+        skipped.push({ probeId: 'connectivity', reason: `third-party URL not allowed by policy: ${new URL(url).origin}` });
+        continue;
+      }
+      if (corporateManaged && !shareDiagOrigin) {
+        const reason = 'corporate network gating disabled third-party connectivity probes';
+        skipped.push({ probeId: 'connectivity', reason });
+        policyApplied.gatedProbes.push({ probeId: 'connectivity', reason });
+        continue;
+      }
+      if (mode === 'safe' && !shareDiagOrigin) {
+        skipped.push({ probeId: 'connectivity', reason: 'safe mode only allows diag-origin connectivity checks' });
+        continue;
+      }
+      allowedUrls.push(url);
+    }
+
     const tc = performance.now();
-    const checks = await Promise.all(urls.map((url) => fetchConnectivity(url, fetchTimeout)));
-    connectivity = { state: checks.some((c) => c.result !== 'ok') ? 'warning' : 'ok', details: { checks } };
+    const checks = await Promise.all(allowedUrls.map((url) => fetchConnectivity(url, fetchTimeout)));
+    connectivity = {
+      state: checks.length === 0 ? 'skipped' : checks.some((c) => c.result !== 'ok') ? 'warning' : 'ok',
+      details: { checks }
+    };
+    if (!checks.length) skipped.push({ probeId: 'connectivity', reason: 'no connectivity URLs allowed by policy' });
     timings.push({ probe: 'connectivity', durationMs: performance.now() - tc });
 
-    const runs = Math.max(1, config.runs?.diagPing ?? 3);
+    const runs = Math.max(1, mode === 'safe' ? 1 : (config.runs?.diagPing ?? 3));
     const samplesMs: number[] = [];
     for (let i = 0; i < runs; i++) {
       const s = performance.now();
@@ -97,9 +151,80 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     const varianceMs = samplesMs.reduce((a, b) => a + (b - averageMs) ** 2, 0) / samplesMs.length;
     const jitterMs = Math.sqrt(varianceMs);
     stability = { state: 'ok', details: { samplesMs, jitterMs, varianceMs, averageMs } };
-  } else {
-    ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability'].forEach((probeId) => skipped.push({ probeId, reason: 'diagEndpoint not provided' }));
+
+    if (mode !== 'deep') {
+      const reason = 'safe mode disables WebRTC egress probe';
+      skipped.push({ probeId: 'webrtcEgress', reason });
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+    } else if (!allowWebrtc) {
+      const reason = 'WebRTC probe disabled by policy';
+      skipped.push({ probeId: 'webrtcEgress', reason });
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+    } else if (corporateManaged) {
+      const reason = 'corporate network gating disabled WebRTC egress probe';
+      skipped.push({ probeId: 'webrtcEgress', reason });
+      policyApplied.gatedProbes.push({ probeId: 'webrtcEgress', reason });
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+    } else {
+      const tw = performance.now();
+      const result = await runWebrtcProbe(config.webrtc?.stunUrls ?? DEFAULT_STUN_URLS, config.webrtc?.timeoutMs ?? 3000);
+      webrtcEgress = result.status;
+      if (result.skippedReason) skipped.push({ probeId: 'webrtcEgress', reason: result.skippedReason });
+      timings.push({ probe: 'webrtc-egress', durationMs: performance.now() - tw });
+    }
+
+    const indicators = generateIndicators({
+      networkContext,
+      diagPrivacyRelay: evidence.diagPrivacyRelay,
+      proxyMarkers: proxy.details.markers,
+      webrtcHint: webrtcEgress.details.hint,
+      mode,
+      allowWebrtc
+    });
+
+    const level = aggregateSeverity(findings);
+    const confidence = aggregateConfidence(findings);
+    const recommendedActions = aggregateRecommendedActions(findings);
+    const summary = findings.length
+      ? `${findings.length} finding(s) detected with overall ${level} risk.`
+      : 'No direct anomalies detected by configured probes.';
+
+    const probes = {
+      dns: { state: 'ok', details: { records: dnsRecords } },
+      nxDomainHijack: { state: nx.suspiciousResolvers.length ? 'warning' : 'ok', details: { suspiciousResolvers: nx.suspiciousResolvers, testDomain: randomName } },
+      canaries: { state: canaryState, details: { checked: config.expectedCanaries?.map((c) => c.name) ?? [], mismatches: canaryMismatches } },
+      captivePortal,
+      connectivity,
+      proxyHeuristics: proxy,
+      stability,
+      webrtcEgress
+    };
+
+    const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
+      probeId,
+      state: probe.state,
+      reason: probe.state === 'skipped' ? (skipped.find((s) => s.probeId === probeId)?.reason ?? 'not run') : probe.state
+    }));
+
+    return {
+      level,
+      summary,
+      confidence,
+      mode,
+      policyApplied,
+      networkContext,
+      indicators,
+      findings,
+      probeSummary,
+      skipped,
+      limitations,
+      recommendedActions,
+      timings,
+      probes
+    };
   }
+
+  ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress'].forEach((probeId) => skipped.push({ probeId, reason: 'diagEndpoint not provided' }));
 
   const level = aggregateSeverity(findings);
   const confidence = aggregateConfidence(findings);
@@ -115,7 +240,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     captivePortal,
     connectivity,
     proxyHeuristics: proxy,
-    stability
+    stability,
+    webrtcEgress
   };
 
   const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
@@ -124,7 +250,139 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     reason: probe.state === 'skipped' ? (skipped.find((s) => s.probeId === probeId)?.reason ?? 'not run') : probe.state
   }));
 
-  return { level, summary, confidence, findings, probeSummary, skipped, limitations, recommendedActions, timings, probes };
+  return {
+    level,
+    summary,
+    confidence,
+    mode,
+    policyApplied,
+    findings,
+    probeSummary,
+    skipped,
+    limitations,
+    recommendedActions,
+    timings,
+    probes
+  };
+}
+
+export function parseWebrtcCandidate(candidate: string): { type?: string; addressHint?: string } {
+  const tokens = candidate.split(' ');
+  const typeIndex = tokens.findIndex((t) => t === 'typ');
+  const type = typeIndex >= 0 ? tokens[typeIndex + 1] : undefined;
+  const address = tokens[4];
+  return {
+    type,
+    addressHint: type === 'srflx' && address ? toAddressHint(address) : undefined
+  };
+}
+
+function toAddressHint(address: string): string {
+  if (address.includes(':')) {
+    return address.split(':').slice(0, 2).join(':') + '::/32';
+  }
+  const octets = address.split('.');
+  if (octets.length === 4) return `${octets[0]}.${octets[1]}.x.x`;
+  return 'unknown';
+}
+
+async function runWebrtcProbe(stunUrls: string[], timeoutMs: number): Promise<{
+  status: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>;
+  skippedReason?: string;
+}> {
+  if (typeof RTCPeerConnection === 'undefined') {
+    return {
+      status: { state: 'skipped', details: { srflxCandidateCount: 0 } },
+      skippedReason: 'WebRTC unavailable in this browser/runtime'
+    };
+  }
+
+  return new Promise((resolve) => {
+    const pc = new RTCPeerConnection({ iceServers: stunUrls.map((url) => ({ urls: url })) });
+    let srflxHints: string[] = [];
+    let done = false;
+
+    const finish = (status: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>, skippedReason?: string) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      pc.close();
+      resolve({ status, skippedReason });
+    };
+
+    pc.createDataChannel('edgecheck');
+    pc.onicecandidate = (event) => {
+      if (!event.candidate) {
+        if (!srflxHints.length) {
+          finish({ state: 'skipped', details: { srflxCandidateCount: 0 } }, 'no srflx candidates / STUN blocked');
+          return;
+        }
+        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hint: srflxHints[0] } });
+        return;
+      }
+      const parsed = parseWebrtcCandidate(event.candidate.candidate);
+      if (parsed.type === 'srflx' && parsed.addressHint) srflxHints.push(parsed.addressHint);
+    };
+
+    const timer = setTimeout(() => {
+      if (!srflxHints.length) {
+        finish({ state: 'skipped', details: { srflxCandidateCount: 0 } }, 'no srflx candidates / STUN blocked');
+      } else {
+        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hint: srflxHints[0] } });
+      }
+    }, timeoutMs);
+
+    pc.createOffer()
+      .then((offer) => pc.setLocalDescription(offer))
+      .catch(() => finish({ state: 'error', details: { srflxCandidateCount: 0 } }, 'WebRTC ICE gathering failed'));
+  });
+}
+
+function generateIndicators(params: {
+  networkContext?: EdgeCheckReport['networkContext'];
+  diagPrivacyRelay?: CaptivePortalEvidence['diagPrivacyRelay'];
+  proxyMarkers: string[];
+  webrtcHint?: string;
+  mode: EdgeCheckMode;
+  allowWebrtc: boolean;
+}): EdgeCheckReport['indicators'] {
+  const indicators: EdgeCheckReport['indicators'] = {};
+  if (params.diagPrivacyRelay?.level) {
+    indicators.privacyRelayLikely = {
+      level: params.diagPrivacyRelay.level,
+      confidence: params.diagPrivacyRelay.confidence ?? 0.8,
+      reasons: params.diagPrivacyRelay.reasonCodes ?? ['diag_endpoint_signal']
+    };
+  } else {
+    const reasons: string[] = [];
+    let score = 0;
+    if (params.networkContext?.networkType === 'hosting') {
+      score += 2;
+      reasons.push('network_type_hosting');
+    }
+    if (params.proxyMarkers.length) {
+      score += 1;
+      reasons.push('proxy_header_heuristics');
+    }
+    if (params.mode === 'deep' && params.allowWebrtc && params.webrtcHint && params.networkContext?.networkType === 'hosting') {
+      score += 1;
+      reasons.push('webrtc_supporting_signal');
+    }
+
+    const level = score >= 3 ? 'medium' : score >= 1 ? 'low' : 'none';
+    indicators.privacyRelayLikely = { level, confidence: score >= 3 ? 0.66 : score >= 1 ? 0.4 : 0.2, reasons };
+  }
+
+  if (params.mode === 'deep' && params.allowWebrtc) {
+    const mismatch = Boolean(params.webrtcHint && params.networkContext?.networkType === 'hosting');
+    indicators.webrtcEgressMismatch = {
+      detected: mismatch,
+      confidence: mismatch ? 0.45 : 0.2,
+      details: params.webrtcHint ? { diagHint: params.networkContext?.networkType, webrtcHint: params.webrtcHint } : undefined
+    };
+  }
+
+  return indicators;
 }
 
 async function fetchConnectivity(url: string, timeoutMs: number): Promise<ConnectivityResult> {
