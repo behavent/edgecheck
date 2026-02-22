@@ -1,37 +1,44 @@
 import type { CaptivePortalEvidence, Finding } from '@edgecheck/types';
 
+const PORTAL_KEYWORDS = ['login', 'sign in', 'captive', 'accept terms', 'wi-fi'];
+
 export function classifyPortalEvidence(evidence: CaptivePortalEvidence): Finding[] {
   const findings: Finding[] = [];
-  if (evidence.redirected) {
+  const contentType = evidence.contentType?.toLowerCase() ?? '';
+
+  if (evidence.redirectChainLength > 2) {
     findings.push({
       category: 'portal',
       level: 'medium',
-      confidence: 0.75,
-      reason: 'Diagnostic endpoint redirected unexpectedly.',
+      confidence: 0.72,
+      reason: 'Diagnostic endpoint followed an unusual redirect chain.',
       evidence,
-      recommendedActions: ['Open network login portal if present.', 'Retest after authentication.']
+      recommendedActions: ['Check for captive portal interception.', 'Retry after authenticating to the network.']
     });
   }
-  if (evidence.bodyShape === 'html' || evidence.contentType?.includes('text/html')) {
+
+  if (evidence.bodyShape === 'html' || contentType.includes('text/html') || contentType.includes('text/plain')) {
     findings.push({
       category: 'portal',
       level: 'high',
       confidence: 0.9,
-      reason: 'Expected JSON ping returned HTML, suggesting interception portal.',
+      reason: 'Expected JSON ping returned HTML/text, suggesting interception or content mismatch.',
       evidence,
-      recommendedActions: ['Complete captive portal flow.', 'Try a different network to confirm behavior.']
+      recommendedActions: ['Complete captive portal flow if prompted.', 'Retest on a trusted network.']
     });
   }
-  if (evidence.bodyShape === 'unexpected') {
+
+  if ((evidence.portalKeywords?.length ?? 0) > 0) {
     findings.push({
       category: 'portal',
-      level: 'low',
-      confidence: 0.55,
-      reason: 'Diagnostic response body shape was unexpected.',
+      level: 'medium',
+      confidence: 0.78,
+      reason: 'Response body contains portal-like keywords.',
       evidence,
-      recommendedActions: ['Verify diag endpoint health.', 'Retest with cache disabled.']
+      recommendedActions: ['Open network login page and complete authentication.', 'Retry connectivity checks.']
     });
   }
+
   return findings;
 }
 
@@ -46,26 +53,29 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
   try {
     const res = await fetch(url, { redirect: 'follow', signal: c.signal, credentials: 'omit', cache: 'no-store' });
     const contentType = res.headers.get('content-type');
-    const headers = Array.from(res.headers.keys()).filter((h) => /via|x-cache|x-forwarded|server/i.test(h));
     const text = await res.text();
+    const headerMarkers = Array.from(res.headers.keys()).filter((h) => /via|x-cache|x-forwarded|server|location/i.test(h));
+
+    const normalizedBody = text.toLowerCase();
+    const portalKeywords = PORTAL_KEYWORDS.filter((keyword) => normalizedBody.includes(keyword));
     let bodyShape: CaptivePortalEvidence['bodyShape'] = 'empty';
     if (text.trim()) {
-      if (contentType?.includes('application/json')) {
-        bodyShape = text.includes('"ok"') ? 'json-ok' : 'unexpected';
-      } else if (contentType?.includes('text/html') || text.toLowerCase().includes('<html')) {
-        bodyShape = 'html';
-      } else {
-        bodyShape = 'unexpected';
-      }
+      if (contentType?.includes('application/json')) bodyShape = text.includes('"ok"') ? 'json-ok' : 'unexpected';
+      else if (contentType?.includes('text/html') || text.toLowerCase().includes('<html')) bodyShape = 'html';
+      else bodyShape = 'unexpected';
     }
+
+    const finalOrigin = res.url ? new URL(res.url).origin : undefined;
+    const redirectChainLength = res.redirected ? 1 : 0;
 
     return {
       status: res.status,
-      redirected: res.redirected,
-      finalUrl: res.url,
+      redirectChainLength,
+      finalOrigin,
       contentType,
-      headerMarkers: headers,
-      bodyShape
+      headerMarkers,
+      bodyShape,
+      portalKeywords
     };
   } finally {
     clearTimeout(t);
