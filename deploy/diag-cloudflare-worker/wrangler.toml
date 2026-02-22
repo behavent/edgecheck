@@ -4,4 +4,4 @@ compatibility_date = "2024-11-01"
 
 # Optional: comma-separated origins for CORS when calling from the browser. Leave empty for server-only (e.g. Next.js API).
 [vars]
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://localhost:3000,https://behavent.com"

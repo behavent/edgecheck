@@ -87,14 +87,14 @@ export default function Home() {
       {report && (
         <div>
           <p style={{ background: '#fff7cc', padding: 8 }}>Limitations: {report.limitations.join(' ')}</p>
-          <h2>Overall: <span>{report.level.toUpperCase()}</span> ({Math.round(report.confidence * 100)}% confidence)</h2>
-          <p>{report.summary}</p>
+          <h2>Overall: <span>{(report.level ?? 'info').toUpperCase()}</span> ({Math.round((report.confidence ?? 0) * 100)}% confidence)</h2>
+          <p>{report.summary ?? 'No summary.'}</p>
 
           <h3>Policy Applied</h3>
           <ul>
-            <li>Mode: {report.mode}</li>
-            <li>WebRTC allowed: {String(report.policyApplied.allowWebrtc)}</li>
-            <li>Third-party connectivity allowed: {String(report.policyApplied.allowThirdPartyConnectivityUrls)}</li>
+            <li>Mode: {report.mode ?? 'safe'}</li>
+            <li>WebRTC allowed: {String(report.policyApplied?.allowWebrtc)}</li>
+            <li>Third-party connectivity allowed: {String(report.policyApplied?.allowThirdPartyConnectivityUrls)}</li>
           </ul>
 
           {report.networkContext && (
@@ -116,7 +116,7 @@ export default function Home() {
           <ul>{(report.indicators?.privacyRelayLikely?.reasons ?? []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
 
           <h3>Probe Progress</h3>
-          <ul>{report.probeSummary.map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>
+          <ul>{(report.probeSummary ?? []).map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>
 
           <h3>Findings by Category</h3>
           {Object.keys(findingsByCategory).length === 0 && <p>No findings.</p>}
@@ -128,7 +128,7 @@ export default function Home() {
           ))}
 
           <h3>Skipped/Gated Probes</h3>
-          <ul>{report.skipped.map((s, i) => <li key={`${s.probeId}-${i}`}>{s.probeId}: {s.reason}</li>)}</ul>
+          <ul>{(report.skipped ?? []).map((s, i) => <li key={`${s.probeId}-${i}`}>{s.probeId}: {s.reason}</li>)}</ul>
 
           <label>
             <input type='checkbox' checked={showDetails} onChange={(e) => setShowDetails(e.target.checked)} /> Show details (local only)
