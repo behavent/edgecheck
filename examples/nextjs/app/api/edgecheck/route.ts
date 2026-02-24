@@ -11,6 +11,12 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   return value.toLowerCase() === 'true';
 }
 
+function parseVariants(value: string | undefined): Array<'A' | 'B' | 'C'> {
+  const raw = (value ?? 'A,B').split(',').map((v) => v.trim().toUpperCase());
+  const out = raw.filter((v): v is 'A' | 'B' | 'C' => v === 'A' || v === 'B' || v === 'C');
+  return out.length ? out : ['A', 'B'];
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -32,6 +38,10 @@ export async function POST(request: Request) {
         allowThirdPartyConnectivityUrls:
           config.policy?.allowThirdPartyConnectivityUrls ?? parseBoolean(process.env.NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY, false),
         disableOnCorporate: config.policy?.disableOnCorporate ?? true
+      },
+      dualPath: {
+        enabled: config.dualPath?.enabled ?? parseBoolean(process.env.NEXT_PUBLIC_EDGECHK_DUALPATH_ENABLED, true),
+        variants: config.dualPath?.variants?.length ? config.dualPath.variants : parseVariants(process.env.NEXT_PUBLIC_EDGECHK_DUALPATH_VARIANTS)
       },
       webrtc: {
         enabled: config.webrtc?.enabled,

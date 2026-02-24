@@ -1,4 +1,4 @@
-import type { CaptivePortalEvidence, Finding, NetworkType } from '@edgecheck/types';
+import type { CaptivePortalEvidence, DualPathVariantOutcome, Finding, NetworkType } from '@edgecheck/types';
 
 const PORTAL_KEYWORDS = ['login', 'sign in', 'captive', 'accept terms', 'wi-fi'];
 
@@ -13,6 +13,50 @@ function asNumber(value: unknown): number | undefined {
 function asNetworkType(value: unknown): NetworkType | undefined {
   if (value === 'residential' || value === 'mobile' || value === 'hosting' || value === 'corporate' || value === 'unknown') return value;
   return undefined;
+}
+
+export function buildDiagCanonicalString(params: {
+  nonce: string;
+  ts: string;
+  path: string;
+  host: string;
+  method: 'GET' | 'POST';
+  variant: string;
+}): string {
+  return `edgecheck:v1|nonce=${params.nonce}|ts=${params.ts}|path=${params.path}|host=${params.host}|method=${params.method}|variant=${params.variant}`;
+}
+
+function b64ToBytes(value: string): Uint8Array {
+  if (typeof atob === 'function') {
+    const bin = atob(value);
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+  const buf = Buffer.from(value, 'base64');
+  return Uint8Array.from(buf);
+}
+
+export async function verifyDiagSignature(params: {
+  verificationKey: string;
+  canonical: string;
+  signature: string;
+}): Promise<boolean> {
+  if (!params.verificationKey || !params.signature || typeof crypto?.subtle?.importKey !== 'function') return false;
+  try {
+    const keyBytes = b64ToBytes(params.verificationKey);
+    const sigBytes = b64ToBytes(params.signature);
+    const keyBuf = keyBytes.slice().buffer as ArrayBuffer;
+    const sigBuf = sigBytes.slice().buffer as ArrayBuffer;
+    const msgBuf = new TextEncoder().encode(params.canonical).buffer as ArrayBuffer;
+    let key: CryptoKey;
+    try {
+      key = await crypto.subtle.importKey('raw', keyBuf, { name: 'Ed25519' }, false, ['verify']);
+    } catch {
+      key = await crypto.subtle.importKey('spki', keyBuf, { name: 'Ed25519' }, false, ['verify']);
+    }
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, sigBuf, msgBuf);
+  } catch {
+    return false;
+  }
 }
 
 export function classifyPortalEvidence(evidence: CaptivePortalEvidence): Finding[] {
@@ -123,5 +167,105 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
     };
   } finally {
     clearTimeout(t);
+  }
+}
+
+export async function runDiagRequestVariant(params: {
+  diagEndpoint: string;
+  variant: 'A' | 'B' | 'C';
+  timeoutMs: number;
+  signingEnabled: boolean;
+  verificationKey?: string;
+}): Promise<DualPathVariantOutcome> {
+  const nonce = crypto.randomUUID();
+  const variantLower = params.variant.toLowerCase();
+  const url = new URL(params.diagEndpoint);
+  url.searchParams.set('nonce', nonce);
+  url.searchParams.set('variant', variantLower);
+
+  const init: RequestInit = {
+    method: params.variant === 'B' ? 'POST' : 'GET',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'follow',
+    headers: {}
+  };
+
+  if (params.variant === 'B') {
+    init.headers = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/plain;q=0.9, */*;q=0.8',
+      'X-EdgeCheck-Probe': 'dualpath-b'
+    };
+    init.body = JSON.stringify({ nonce, t: 'b' });
+  } else if (params.variant === 'C') {
+    init.headers = {
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    };
+  }
+
+  const aborter = new AbortController();
+  const timer = setTimeout(() => aborter.abort(), params.timeoutMs);
+  const started = performance.now();
+
+  try {
+    const response = await fetch(url, { ...init, signal: aborter.signal });
+    const text = await response.text();
+    const contentType = response.headers.get('content-type');
+    const parsed = contentType?.includes('application/json') ? JSON.parse(text) : undefined;
+    const method = init.method as 'GET' | 'POST';
+
+    let bodyShape: DualPathVariantOutcome['bodyShape'] = 'empty';
+    if (text.trim()) {
+      if (contentType?.includes('application/json')) bodyShape = text.includes('"ok"') ? 'json-ok' : 'unexpected';
+      else if (contentType?.includes('text/html') || text.toLowerCase().includes('<html')) bodyShape = 'html';
+      else bodyShape = 'unexpected';
+    }
+
+    let signatureVerified: boolean | undefined;
+    if (params.signingEnabled) {
+      const sig = parsed?.edgecheck?.diag?.signature;
+      const signedNonce = parsed?.nonce;
+      const ts = parsed?.ts;
+      if (typeof sig === 'string' && typeof signedNonce === 'string' && typeof ts === 'string' && params.verificationKey) {
+        const canonical = buildDiagCanonicalString({
+          nonce: signedNonce,
+          ts,
+          path: url.pathname,
+          host: url.host,
+          method,
+          variant: variantLower
+        });
+        signatureVerified = await verifyDiagSignature({ verificationKey: params.verificationKey, canonical, signature: sig });
+      } else {
+        signatureVerified = false;
+      }
+    }
+
+    return {
+      variant: params.variant,
+      method,
+      success: response.ok,
+      status: response.status,
+      redirected: response.redirected,
+      finalOrigin: response.url ? new URL(response.url).origin : undefined,
+      contentType,
+      hasDiagHeader: response.headers.get('X-EdgeCheck-Diag') === 'v1',
+      signatureVerified,
+      latencyMs: performance.now() - started,
+      bodyShape
+    };
+  } catch (error) {
+    return {
+      variant: params.variant,
+      method: init.method as 'GET' | 'POST',
+      success: false,
+      redirected: false,
+      hasDiagHeader: false,
+      latencyMs: performance.now() - started,
+      error: (error as Error).message
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
