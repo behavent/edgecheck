@@ -242,7 +242,23 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     );
   }
 
-  const level = aggregateSeverity(findings);
+  const scores = computeReportScores({
+    dnsRecords,
+    nxResults,
+    nxDomainHijackDetected: nx.suspiciousResolvers.length > 0,
+    canaryMismatchDetected: canaryMismatches.length > 0,
+    networkContext,
+    diagPrivacyRelay: captivePortal.details.diagPrivacyRelay,
+    mode,
+    allowWebrtc,
+    webrtcHint: webrtcEgress.details.hint,
+    proxyMarkers: proxy.details.markers,
+    dualPathVariants: dualPathIntegrity.details.variants,
+    captivePortalDetails: captivePortal.details,
+    diagSigningRequired: config.diagSigning?.enabled ?? false
+  });
+
+  const level = toSeverityFromRisk(maxRiskLevel(scores.integrity.level, scores.managed.level));
   const confidence = aggregateConfidence(findings);
   const recommendedActions = aggregateRecommendedActions(findings);
   const summary = findings.length
@@ -274,7 +290,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     mode,
     policyApplied,
     networkContext,
-    indicators,
+    indicators: bridgeIndicatorsFromScores(indicators, scores),
+    scores,
     findings,
     probeSummary,
     skipped,
@@ -500,6 +517,216 @@ function generateIndicators(params: {
     };
   }
 
+  return indicators;
+}
+
+
+
+function mapScoreToRiskLevel(score: number): 'none' | 'low' | 'medium' | 'high' {
+  if (score >= 0.8) return 'high';
+  if (score >= 0.55) return 'medium';
+  if (score >= 0.3) return 'low';
+  return 'none';
+}
+
+function toSeverityFromRisk(level: 'none' | 'low' | 'medium' | 'high'): 'info' | 'low' | 'medium' | 'high' {
+  return level === 'none' ? 'info' : level;
+}
+
+function maxRiskLevel(a: 'none' | 'low' | 'medium' | 'high', b: 'none' | 'low' | 'medium' | 'high'): 'none' | 'low' | 'medium' | 'high' {
+  const order = { none: 0, low: 1, medium: 2, high: 3 };
+  return order[a] >= order[b] ? a : b;
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function rankReasons(entries: Array<{ code: string; contribution: number }>): string[] {
+  const byCode = new Map<string, number>();
+  for (const entry of entries) byCode.set(entry.code, Math.max(byCode.get(entry.code) ?? 0, entry.contribution));
+  return [...byCode.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([code]) => code);
+}
+
+function mapLikelyLevelToScore(level?: 'none' | 'low' | 'medium' | 'high', confidence = 1): number {
+  const base = level === 'high' ? 0.9 : level === 'medium' ? 0.6 : level === 'low' ? 0.3 : 0;
+  return clamp01(base * confidence);
+}
+
+export function computeReportScores(params: {
+  dnsRecords: DnsProbeResult[];
+  nxResults: DnsProbeResult[];
+  nxDomainHijackDetected: boolean;
+  canaryMismatchDetected: boolean;
+  networkContext?: EdgeCheckReport['networkContext'];
+  diagPrivacyRelay?: CaptivePortalEvidence['diagPrivacyRelay'];
+  mode: EdgeCheckMode;
+  allowWebrtc: boolean;
+  webrtcHint?: string;
+  proxyMarkers: string[];
+  dualPathVariants: DualPathVariantOutcome[];
+  captivePortalDetails: CaptivePortalEvidence;
+  diagSigningRequired: boolean;
+}): EdgeCheckReport['scores'] {
+  const dnsReasons: Array<{ code: string; contribution: number }> = [];
+  let dnsIntegrity = 0;
+  if (params.nxDomainHijackDetected) {
+    dnsIntegrity = Math.max(dnsIntegrity, 1);
+    dnsReasons.push({ code: 'DNS_NXDOMAIN_HIJACK', contribution: 1 });
+  }
+  if (params.canaryMismatchDetected) {
+    dnsIntegrity = Math.max(dnsIntegrity, 0.8);
+    dnsReasons.push({ code: 'DNS_CANARY_CNAME_MISMATCH', contribution: 0.8 });
+  }
+  const nxStatuses = new Set(params.nxResults.map((result) => result.status));
+  if (nxStatuses.has(3) && [...nxStatuses].some((status) => status !== 3)) {
+    dnsIntegrity = Math.max(dnsIntegrity, 0.9);
+    dnsReasons.push({ code: 'DNS_REF_NXDOMAIN_DIVERGENCE', contribution: 0.9 });
+  }
+  const primary = params.dnsRecords.filter((record) => record.query === (params.dnsRecords[0]?.query ?? ''));
+  if (primary.length > 1) {
+    const cnameSet = new Set(primary.map((r) => r.cnameChain.at(-1) ?? ''));
+    const aSet = new Set(primary.map((r) => JSON.stringify([...r.ips].sort())));
+    if (cnameSet.size > 1) {
+      dnsIntegrity = Math.max(dnsIntegrity, 0.7);
+      dnsReasons.push({ code: 'DNS_REF_FINAL_CNAME_DIVERGENCE', contribution: 0.7 });
+    } else if (aSet.size > 1) {
+      dnsIntegrity = Math.max(dnsIntegrity, 0.2);
+      dnsReasons.push({ code: 'DNS_REF_ADDRESS_DIVERGENCE', contribution: 0.2 });
+    }
+  }
+
+  const transportReasons: Array<{ code: string; contribution: number }> = [];
+  let transportIntegrity = 0;
+  const variants = params.dualPathVariants;
+  const signatureFailed = variants.some((v) => v.signatureVerified === false);
+  if (signatureFailed) {
+    transportIntegrity = Math.max(transportIntegrity, 1);
+    transportReasons.push({ code: 'TRANSPORT_SIGNED_DIAG_INVALID', contribution: 1 });
+  }
+  if (params.diagSigningRequired && variants.some((v) => v.signatureVerified === undefined)) {
+    transportIntegrity = Math.max(transportIntegrity, 0.8);
+    transportReasons.push({ code: 'TRANSPORT_SIGNED_DIAG_MISSING', contribution: 0.8 });
+  }
+  const portalLike = Boolean(params.captivePortalDetails.redirectChainLength > 0 || params.captivePortalDetails.bodyShape === 'html' || params.captivePortalDetails.contentType?.includes('text/html'));
+  if (portalLike) {
+    transportIntegrity = Math.max(transportIntegrity, 0.9);
+    transportReasons.push({ code: 'TRANSPORT_CAPTIVE_PORTAL_SIGNATURE', contribution: 0.9 });
+  }
+  const verifiedJson = variants.some((v) => v.signatureVerified === true && v.bodyShape === 'json-ok');
+  const portalVariant = variants.some((v) => v.redirected || v.bodyShape === 'html' || v.contentType?.includes('text/html'));
+  const blockedVariant = variants.some((v) => !v.success || Boolean(v.error));
+  const baselineOk = variants.some((v) => v.variant === 'A' && v.success);
+  if (verifiedJson && portalVariant) {
+    transportIntegrity = Math.max(transportIntegrity, 0.8);
+    transportReasons.push({ code: 'TRANSPORT_DUALPATH_JSON_VS_PORTAL', contribution: 0.8 });
+  } else if (baselineOk && blockedVariant) {
+    transportIntegrity = Math.max(transportIntegrity, 0.6);
+    transportReasons.push({ code: 'TRANSPORT_DUALPATH_BASELINE_OK_VARIANT_BLOCKED', contribution: 0.6 });
+  } else if (variants.length >= 2) {
+    const minLatency = Math.min(...variants.map((v) => v.latencyMs));
+    const maxLatency = Math.max(...variants.map((v) => v.latencyMs));
+    if (maxLatency > minLatency * 2.5) {
+      transportIntegrity = Math.max(transportIntegrity, 0.2);
+      transportReasons.push({ code: 'TRANSPORT_DUALPATH_LATENCY_DIVERGENCE', contribution: 0.2 });
+    }
+  }
+
+  const networkType = params.networkContext?.networkType ?? 'unknown';
+  const contextConfidence = clamp01(params.networkContext?.confidence ?? 0);
+  const contextManaged = networkType === 'corporate'
+    ? 0.7 * contextConfidence
+    : networkType === 'hosting'
+      ? 0.3 * contextConfidence
+      : networkType === 'residential' || networkType === 'mobile'
+        ? 0.1 * contextConfidence
+        : 0.1;
+  const managedContextReasons = [{
+    code: `CTX_MANAGED_${String(networkType).toUpperCase()}`,
+    contribution: contextManaged
+  }];
+
+  let privacyContext = 0;
+  const privacyContextReasons: Array<{ code: string; contribution: number }> = [];
+  if (params.diagPrivacyRelay?.level) {
+    privacyContext = mapLikelyLevelToScore(params.diagPrivacyRelay.level, (params.diagPrivacyRelay.confidence ?? contextConfidence) || 1);
+    privacyContextReasons.push({ code: 'PRIVACY_RELAY_DIAG_SIGNAL', contribution: privacyContext });
+  } else if (networkType === 'hosting') {
+    privacyContext = 0.4 * contextConfidence;
+    privacyContextReasons.push({ code: 'PRIVACY_RELAY_HOSTING_SUPPORT', contribution: privacyContext });
+  } else {
+    privacyContext = 0.1;
+    privacyContextReasons.push({ code: 'PRIVACY_RELAY_UNKNOWN_CONTEXT', contribution: privacyContext });
+  }
+
+  const egressSupport = params.mode === 'deep' && params.allowWebrtc && params.webrtcHint ? 0.4 : 0;
+  const egressCapped = Math.min(egressSupport, 0.5);
+
+  const integrityScore = clamp01((0.3 * dnsIntegrity) + (0.4 * transportIntegrity) + (0.2 * contextManaged) + (0.1 * egressCapped));
+
+  const dualPathMediation = verifiedJson && portalVariant ? 0.8 : (baselineOk && blockedVariant ? 0.6 : (variants.length >= 2 ? 0.2 : 0));
+  const proxyHeaderHints = params.proxyMarkers.length ? Math.min(1, 0.5 + params.proxyMarkers.length * 0.1) : 0;
+  const managedScore = clamp01((0.45 * contextManaged) + (0.35 * dualPathMediation) + (0.15 * proxyHeaderHints) + (0.05 * egressCapped));
+
+  let privacyRelayScore = privacyContext;
+  if (!params.diagPrivacyRelay?.level) {
+    privacyRelayScore = clamp01(privacyContext + (params.proxyMarkers.length ? 0.15 : 0) + (dualPathMediation >= 0.6 ? 0.1 : 0) + (egressCapped * 0.25));
+  }
+
+  const managedReasons = rankReasons([
+    ...managedContextReasons,
+    ...(dualPathMediation ? [{ code: 'MANAGED_DUALPATH_MEDIATION_LIKELY', contribution: dualPathMediation }] : []),
+    ...(proxyHeaderHints ? [{ code: 'MANAGED_PROXY_HEADER_HINTS', contribution: proxyHeaderHints }] : []),
+    ...(egressCapped ? [{ code: 'MANAGED_WEBRTC_EGRESS_SUPPORT', contribution: egressCapped }] : [])
+  ]);
+
+  const integrityReasons = rankReasons([
+    ...dnsReasons,
+    ...transportReasons,
+    ...managedContextReasons,
+    ...(egressCapped ? [{ code: 'INTEGRITY_WEBRTC_SUPPORT', contribution: egressCapped }] : [])
+  ]);
+
+  const privacyReasons = rankReasons([
+    ...privacyContextReasons,
+    ...(params.proxyMarkers.length ? [{ code: 'PRIVACY_RELAY_PROXY_SUPPORT', contribution: 0.15 }] : []),
+    ...(dualPathMediation >= 0.6 ? [{ code: 'PRIVACY_RELAY_DUALPATH_SUPPORT', contribution: 0.1 }] : []),
+    ...(egressCapped ? [{ code: 'PRIVACY_RELAY_WEBRTC_SUPPORT', contribution: egressCapped * 0.25 }] : [])
+  ]);
+
+  return {
+    integrity: {
+      score: integrityScore,
+      level: mapScoreToRiskLevel(integrityScore),
+      reasons: integrityReasons
+    },
+    managed: {
+      score: managedScore,
+      level: mapScoreToRiskLevel(managedScore),
+      reasons: managedReasons
+    },
+    privacyRelay: {
+      score: clamp01(privacyRelayScore),
+      level: mapScoreToRiskLevel(clamp01(privacyRelayScore)),
+      reasons: privacyReasons
+    }
+  };
+}
+
+function bridgeIndicatorsFromScores(indicators: EdgeCheckReport['indicators'] | undefined, scores: EdgeCheckReport['scores']): EdgeCheckReport['indicators'] | undefined {
+  if (!indicators) return indicators;
+  indicators.managedNetworkLikely = {
+    ...(indicators.managedNetworkLikely ?? { level: 'none', confidence: 0, reasonCodes: [] }),
+    level: scores.managed.level,
+    confidence: scores.managed.score,
+    reasonCodes: scores.managed.reasons
+  };
+  indicators.privacyRelayLikely = {
+    ...(indicators.privacyRelayLikely ?? { level: 'none', confidence: 0, reasonCodes: [] }),
+    level: scores.privacyRelay.level,
+    confidence: scores.privacyRelay.score,
+    reasonCodes: scores.privacyRelay.reasons
+  };
   return indicators;
 }
 

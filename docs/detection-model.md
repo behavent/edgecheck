@@ -2,6 +2,93 @@
 
 EdgeCheck uses browser-safe heuristic probes and reports conservative indicators.
 
+## 4-layer scoring model
+
+EdgeCheck produces three additive score outputs under `report.scores`:
+
+- `integrity`: **integrity concern** score for DNS/transport anomalies.
+- `managed`: **managed/mediated likelihood** score for policy-controlled network behavior.
+- `privacyRelay`: **privacy relay likely** indicator score (supporting signal, not an unsafe verdict).
+
+Each score object contains:
+
+- `score` in `[0..1]`
+- `level` (`none|low|medium|high`) using thresholds:
+  - `>= 0.80` high
+  - `>= 0.55` medium
+  - `>= 0.30` low
+  - otherwise none
+- `reasons`: deduped reason codes ordered by contribution
+
+### Layer 1: DNS integrity
+
+Max of applicable signals:
+
+- NXDOMAIN hijack positive: `1.0`
+- Canary CNAME mismatch: `0.8`
+- DNS reference divergence:
+  - NXDOMAIN vs non-NXDOMAIN: `0.9`
+  - final CNAME differs: `0.7`
+  - A/AAAA-only differs: `0.2`
+
+### Layer 2: Transport integrity
+
+Max of applicable signals:
+
+- Signed diag invalid: `1.0`
+- Signed diag missing when required: `0.8`
+- Captive portal signature (HTML/redirect/content-type mismatch): `0.9`
+- Dual-path divergence:
+  - verified JSON vs portal/HTML/redirect: `0.8`
+  - baseline OK but variant blocked/timeout: `0.6`
+  - latency-only divergence: `0.2`
+
+### Layer 3: Classification context
+
+From diag `networkType` + confidence:
+
+Managed context support:
+
+- corporate: `0.7 * confidence`
+- hosting: `0.3 * confidence`
+- residential/mobile: `0.1 * confidence`
+- unknown: `0.1`
+
+Privacy relay context:
+
+- if diag `privacyRelay` provided: map `none/low/medium/high` to `0/0.3/0.6/0.9 * confidence`
+- else hosting: `0.4 * confidence` (supporting only)
+- else unknown: `0.1`
+
+### Layer 4: Egress support (deep mode only)
+
+- WebRTC srflx mismatch supporting signal: `0.4`
+- unavailable/blocked: `0.0`
+- capped at `0.5`
+
+## Weighted aggregation
+
+`integrityScore`:
+
+- `0.30*dnsIntegrity`
+- `0.40*transportIntegrity`
+- `0.20*managedContextSupport`
+- `0.10*egressSupport`
+
+`managedScore`:
+
+- `0.45*classificationManaged`
+- `0.35*dualPathMediation`
+- `0.15*proxyHeaderHints`
+- `0.05*egressSupport`
+
+`privacyRelayScore`:
+
+- primarily from diag privacy-relay signal if present
+- otherwise from context + supporting hints
+
+Overall report `level` remains for backward compatibility and is now selected as `max(integrity.level, managed.level)`.
+
 ## Network context + file-based ASN classifier
 
 When provided by the configured `diagEndpoint`, EdgeCheck can surface optional network context metadata:
@@ -14,45 +101,13 @@ When provided by the configured `diagEndpoint`, EdgeCheck can surface optional n
 The default implementation uses a **file-based**, versioned ASN/org keyword classifier (`packages/asn-classifier/data/*.json`).
 No third-party IP intelligence API is required.
 
-This context is informational and heuristic, and should not be used as definitive attribution.
-
 ## Safe vs Deep probe modes
 
-- **SAFE (default):** non-invasive baseline probes (DoH checks, NXDOMAIN hijack checks, diag-origin connectivity, dual-path integrity A/B).
+- **SAFE (default):** non-invasive baseline probes.
 - **DEEP (opt-in):** enables additional probes and optional WebRTC egress checks when explicitly allowed.
 
-Deep probes are still browser-safe and heuristic.
+## Important limitations
 
-## Traffic mediation check (dual-path)
-
-EdgeCheck includes a `dualPathIntegrity` probe in `transport-integrity` that compares multiple request variants against the same EdgeCheck-controlled diag endpoint.
-
-- Variant A (baseline): `GET /v1/ping?nonce=...&variant=a`
-- Variant B: `POST /v1/ping?nonce=...&variant=b` with harmless JSON body and headers
-- Optional Variant C: HTML-accepting GET variant (typically deep-only on corporate-gated SAFE runs)
-
-When configured with diag signing keys, each response signature is verified against a canonical string that includes `method` and `variant`.
-
-## Hybrid aggregation (deterministic)
-
-EdgeCheck computes two high-level indicators:
-
-- `managedNetworkLikely`
-- `privacyRelayLikely`
-
-Signals are combined deterministically from:
-
-1. diag classifier output (`networkType`, reason codes)
-2. proxy header heuristics
-3. dual-path policy mediation outcome
-4. DNS NXDOMAIN tampering signal (supports tampering risk; does not imply corporate ownership)
-5. optional WebRTC mismatch signal (deep mode)
-
-Language is intentionally conservative: these are *likely* indicators, not definitive claims.
-
-## Debug transparency mode
-
-`debug.includeMatchedRuleIds` controls whether classifier `matchedRuleIds` are included in report output.
-
-- default: `false` (omit rule IDs)
-- debug: `true` (include IDs for troubleshooting)
+- Browser/API constraints mean results are heuristic and cannot prove attacker control.
+- TLS MITM cannot be confirmed from browser-safe telemetry alone.
+- No privileged packet capture, host firewall telemetry, or native DNS stack inspection is performed.

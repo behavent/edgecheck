@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { classifyDualPathIntegrity, parseWebrtcCandidate, runEdgeCheck } from '../src/index';
+import { classifyDualPathIntegrity, computeReportScores, parseWebrtcCandidate, runEdgeCheck } from '../src/index';
 
 function dohResponse() {
   return { json: async () => ({ Status: 0, Answer: [{ name: 'x', type: 1, data: '1.1.1.1' }] }) };
@@ -244,5 +244,81 @@ describe('WebRTC helpers', () => {
     expect(parsed.type).toBe('srflx');
     expect(parsed.addressHint).toBe('203.0.x.x');
     expect(parsed.addressHint).not.toContain('113.24');
+  });
+});
+
+
+describe('4-layer scoring model', () => {
+  it('computes expected layer-driven subscores and thresholds', () => {
+    const scores = computeReportScores({
+      dnsRecords: [
+        { resolverId: 'cloudflare', query: 'canary.example', status: 0, ips: ['1.1.1.1'], ipv6: [], cnameChain: ['a.example'] },
+        { resolverId: 'google', query: 'canary.example', status: 0, ips: ['2.2.2.2'], ipv6: [], cnameChain: ['b.example'] }
+      ],
+      nxResults: [
+        { resolverId: 'cloudflare', query: 'x.canary.example', status: 3, ips: [], ipv6: [], cnameChain: [] },
+        { resolverId: 'google', query: 'x.canary.example', status: 0, ips: ['1.1.1.1'], ipv6: [], cnameChain: [] }
+      ],
+      nxDomainHijackDetected: true,
+      canaryMismatchDetected: true,
+      networkContext: { networkType: 'corporate', confidence: 0.8 },
+      diagPrivacyRelay: { level: 'medium', confidence: 0.7 },
+      mode: 'deep',
+      allowWebrtc: true,
+      webrtcHint: '203.0.x.x',
+      proxyMarkers: ['via'],
+      dualPathVariants: [
+        { variant: 'A', method: 'GET', success: true, redirected: false, hasDiagHeader: true, signatureVerified: true, latencyMs: 100, bodyShape: 'json-ok', contentType: 'application/json' },
+        { variant: 'B', method: 'POST', success: true, redirected: true, hasDiagHeader: false, latencyMs: 120, bodyShape: 'html', contentType: 'text/html' }
+      ],
+      captivePortalDetails: { redirectChainLength: 1, headerMarkers: [], bodyShape: 'html' },
+      diagSigningRequired: true
+    });
+
+    expect(scores.integrity.score).toBeCloseTo(0.796, 3);
+    expect(scores.integrity.level).toBe('medium');
+    expect(scores.managed.score).toBeCloseTo(0.519, 3);
+    expect(scores.managed.level).toBe('low');
+    expect(scores.privacyRelay.level).toBe('low');
+  });
+
+  it('dedupes reasons ordered by contribution', () => {
+    const scores = computeReportScores({
+      dnsRecords: [],
+      nxResults: [],
+      nxDomainHijackDetected: true,
+      canaryMismatchDetected: true,
+      networkContext: { networkType: 'unknown', confidence: 0 },
+      diagPrivacyRelay: undefined,
+      mode: 'safe',
+      allowWebrtc: false,
+      webrtcHint: undefined,
+      proxyMarkers: [],
+      dualPathVariants: [],
+      captivePortalDetails: { redirectChainLength: 0, headerMarkers: [] },
+      diagSigningRequired: false
+    });
+    expect(scores.integrity.reasons[0]).toBe('DNS_NXDOMAIN_HIJACK');
+    expect(new Set(scores.integrity.reasons).size).toBe(scores.integrity.reasons.length);
+  });
+
+  it('overall level uses max of integrity and managed', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        ok: true,
+        redirected: true,
+        url,
+        headers: new Headers({ 'content-type': 'text/html' }),
+        text: async () => '<html>portal</html>'
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+    const report = await runEdgeCheck({ canaryDomain: 'canary.example', diagEndpoint: 'https://diag.example/v1/ping' });
+    const rank = { info: 0, none: 0, low: 1, medium: 2, high: 3 } as const;
+    expect(rank[report.level]).toBe(Math.max(rank[report.scores.integrity.level], rank[report.scores.managed.level]));
+    vi.unstubAllGlobals();
   });
 });
