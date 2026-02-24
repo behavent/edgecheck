@@ -228,15 +228,22 @@ export async function runDiagRequestVariant(params: {
       const signedNonce = parsed?.nonce;
       const ts = parsed?.ts;
       if (typeof sig === 'string' && typeof signedNonce === 'string' && typeof ts === 'string' && params.verificationKey) {
-        const canonical = buildDiagCanonicalString({
-          nonce: signedNonce,
-          ts,
-          path: url.pathname,
-          host: url.host,
-          method,
-          variant: variantLower
-        });
-        signatureVerified = await verifyDiagSignature({ verificationKey: params.verificationKey, canonical, signature: sig });
+        // Bind verification to the nonce we generated for this request.
+        // If the response nonce does not match, treat the signature as invalid
+        // to avoid accepting replayed payloads for a different request.
+        if (signedNonce !== nonce) {
+          signatureVerified = false;
+        } else {
+          const canonical = buildDiagCanonicalString({
+            nonce,
+            ts,
+            path: url.pathname,
+            host: url.host,
+            method,
+            variant: variantLower
+          });
+          signatureVerified = await verifyDiagSignature({ verificationKey: params.verificationKey, canonical, signature: sig });
+        }
       } else {
         signatureVerified = false;
       }

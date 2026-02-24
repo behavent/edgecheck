@@ -6,6 +6,15 @@ export type NetworkType = 'residential' | 'mobile' | 'hosting' | 'corporate' | '
 
 export interface CanaryExpectation {
   name: string;
+  /**
+   * Expected CNAME targets for this canary hostname.
+   * When set, canary checks compare against the observed cnameChain.
+   */
+  expectedCNAME?: string[];
+  /**
+   * Legacy support: expected A/AAAA answers. If expectedCNAME is not set,
+   * checks fall back to comparing A/AAAA sets.
+   */
   expectedA?: string[];
   expectedAAAA?: string[];
 }

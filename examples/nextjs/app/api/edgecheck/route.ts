@@ -17,6 +17,23 @@ function parseVariants(value: string | undefined): Array<'A' | 'B' | 'C'> {
   return out.length ? out : ['A', 'B'];
 }
 
+function parseExpectedCanaries(envValue: string | undefined): EdgeCheckConfig['expectedCanaries'] {
+  // Format (CNAME-based): "a.canary.behavent.io=target1.example.com; b.canary.behavent.io=target2.example.com"
+  if (!envValue) return undefined;
+  const items = envValue.split(';').map((v) => v.trim()).filter(Boolean);
+  if (!items.length) return undefined;
+  const out: NonNullable<EdgeCheckConfig['expectedCanaries']> = [];
+  for (const item of items) {
+    const [namePart, targetsPart] = item.split('=');
+    const name = namePart?.trim();
+    if (!name || !targetsPart) continue;
+    const targets = targetsPart.split(',').map((t) => t.trim()).filter(Boolean);
+    if (!targets.length) continue;
+    out.push({ name, expectedCNAME: targets });
+  }
+  return out.length ? out : undefined;
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -27,7 +44,7 @@ export async function POST(request: Request) {
       connectivityUrls: config.connectivityUrls?.length
         ? config.connectivityUrls
         : parseConnectivity(process.env.NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS),
-      expectedCanaries: config.expectedCanaries,
+      expectedCanaries: config.expectedCanaries ?? parseExpectedCanaries(process.env.NEXT_PUBLIC_EDGECHK_EXPECTED_CANARIES),
       dohResolvers: config.dohResolvers,
       includeQuad9: config.includeQuad9,
       timeoutsMs: config.timeoutsMs,

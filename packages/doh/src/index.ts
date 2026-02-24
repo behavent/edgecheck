@@ -32,11 +32,12 @@ export function normalizeDohResponse(
 export async function runDohQuery(
   resolverId: ResolverId,
   name: string,
+  type: 'A' | 'AAAA' | 'CNAME' = 'A',
   timeoutMs = 2500
 ): Promise<DnsProbeResult> {
   const url = new URL(ENDPOINTS[resolverId]);
   url.searchParams.set('name', name);
-  url.searchParams.set('type', 'A');
+  url.searchParams.set('type', type);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);

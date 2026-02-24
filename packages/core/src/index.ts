@@ -52,12 +52,12 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   const dnsRecords: DnsProbeResult[] = [];
 
   const t0 = performance.now();
-  for (const resolver of resolvers) dnsRecords.push(await runDohQuery(resolver, config.canaryDomain, dohTimeout));
+  for (const resolver of resolvers) dnsRecords.push(await runDohQuery(resolver, config.canaryDomain, 'A', dohTimeout));
   timings.push({ probe: 'doh', durationMs: performance.now() - t0 });
 
   const randomName = `${Math.random().toString(36).slice(2)}.${config.canaryDomain}`;
   const tNx = performance.now();
-  const nxResults = await Promise.all(resolvers.map((r) => runDohQuery(r, randomName, dohTimeout)));
+  const nxResults = await Promise.all(resolvers.map((r) => runDohQuery(r, randomName, 'A', dohTimeout)));
   const nx = detectNxDomainHijack(nxResults, randomName);
   if (nx.finding) findings.push(nx.finding);
   timings.push({ probe: 'nxdomain', durationMs: performance.now() - tNx });
@@ -66,7 +66,11 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   let canaryMismatches: string[] = [];
   if (config.expectedCanaries?.length) {
     const extra: DnsProbeResult[] = [];
-    for (const canary of config.expectedCanaries) for (const r of resolvers) extra.push(await runDohQuery(r, canary.name, dohTimeout));
+    for (const canary of config.expectedCanaries) {
+      for (const r of resolvers) {
+        extra.push(await runDohQuery(r, canary.name, 'CNAME', dohTimeout));
+      }
+    }
     dnsRecords.push(...extra);
     const evald = evaluateCanaryExpectations(config.expectedCanaries, extra);
     canaryMismatches = evald.mismatches;
@@ -114,8 +118,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
         skipped.push({ probeId: 'dualPathIntegrity', reason });
         policyApplied.gatedProbes.push({ probeId: 'dualPathIntegrity', reason });
       }
-      const td = performance.now();
-      const variants = await Promise.all(
+    const td = performance.now();
+    const variants = await Promise.all(
         variantsToRun.map((variant) =>
           runDiagRequestVariant({
             diagEndpoint: config.diagEndpoint!,
@@ -126,11 +130,20 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
           })
         )
       );
+      const dualPathFindings = classifyDualPathIntegrity(variants);
+      findings.push(...dualPathFindings);
+      const hasHigh = dualPathFindings.some((f) => f.level === 'high');
+      const hasMediumOrLow = !hasHigh && dualPathFindings.some((f) => f.level === 'medium' || f.level === 'low');
       dualPathIntegrity = {
-        state: variants.length ? (variants.some((v) => !v.success || v.signatureVerified === false) ? 'warning' : 'ok') : 'skipped',
+        state: variants.length
+          ? hasHigh
+            ? 'error'
+            : hasMediumOrLow
+              ? 'warning'
+              : 'ok'
+          : 'skipped',
         details: { variants }
       };
-      findings.push(...classifyDualPathIntegrity(variants));
       timings.push({ probe: 'dual-path-integrity', durationMs: performance.now() - td });
       if (!variants.length) skipped.push({ probeId: 'dualPathIntegrity', reason: 'no variants allowed by policy' });
     } else {

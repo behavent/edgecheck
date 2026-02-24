@@ -20,6 +20,10 @@ export function detectNxDomainHijack(results: DnsProbeResult[], testDomain: stri
   };
 }
 
+function normalizeName(value: string): string {
+  return value.replace(/\.$/, '').toLowerCase();
+}
+
 export function evaluateCanaryExpectations(
   expectations: CanaryExpectation[] | undefined,
   results: DnsProbeResult[]
@@ -36,11 +40,17 @@ export function evaluateCanaryExpectations(
     if (related.some((r) => r.status === 3)) {
       return { mismatches: [], findings: [], state: 'skipped', reason: `canary missing: ${item.name}` };
     }
-    const aRecords = related.flatMap((r) => r.ips);
-    const aaaaRecords = related.flatMap((r) => r.ipv6);
-
-    if (item.expectedA && !sameSet(item.expectedA, aRecords)) mismatches.push(`${item.name}:A`);
-    if (item.expectedAAAA && !sameSet(item.expectedAAAA, aaaaRecords)) mismatches.push(`${item.name}:AAAA`);
+    // Prefer CNAME-based expectations when configured.
+    if (item.expectedCNAME && item.expectedCNAME.length > 0) {
+      const expected = item.expectedCNAME.map(normalizeName);
+      const cnames = related.flatMap((r) => r.cnameChain.map(normalizeName));
+      if (!sameSet(expected, cnames)) mismatches.push(`${item.name}:CNAME`);
+    } else {
+      const aRecords = related.flatMap((r) => r.ips);
+      const aaaaRecords = related.flatMap((r) => r.ipv6);
+      if (item.expectedA && !sameSet(item.expectedA, aRecords)) mismatches.push(`${item.name}:A`);
+      if (item.expectedAAAA && !sameSet(item.expectedAAAA, aaaaRecords)) mismatches.push(`${item.name}:AAAA`);
+    }
   }
 
   if (mismatches.length > 0) {
