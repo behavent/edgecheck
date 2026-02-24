@@ -2,6 +2,7 @@ import type {
   CaptivePortalEvidence,
   ConnectivityResult,
   DnsProbeResult,
+  DualPathVariantOutcome,
   EdgeCheckConfig,
   EdgeCheckMode,
   EdgeCheckReport,
@@ -15,7 +16,7 @@ import type {
 } from '@edgecheck/types';
 import { runDohQuery } from '@edgecheck/doh';
 import { detectNxDomainHijack, evaluateCanaryExpectations } from '@edgecheck/dns-anomaly';
-import { classifyPortalEvidence, runDiagFetch } from '@edgecheck/captive-portal';
+import { classifyPortalEvidence, runDiagFetch, runDiagRequestVariant } from '@edgecheck/captive-portal';
 import { analyzeProxyHeaders } from '@edgecheck/proxy-heuristics';
 import { aggregateConfidence, aggregateRecommendedActions, aggregateSeverity } from '@edgecheck/scoring';
 export * from '@edgecheck/types';
@@ -23,7 +24,6 @@ export * from '@edgecheck/types';
 const DEFAULT_RESOLVERS: ResolverId[] = ['cloudflare', 'google'];
 const DEFAULT_CONNECTIVITY_URLS = ['https://diag.behavent.io/v1/ping'];
 const DEFAULT_STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
-
 
 export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckReport> {
   const findings: Finding[] = [];
@@ -86,6 +86,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   let webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }> = {
     state: 'skipped', details: { srflxCandidateCount: 0 }
   };
+  let dualPathIntegrity: ProbeStatus<{ variants: DualPathVariantOutcome[] }> = { state: 'skipped', details: { variants: [] } };
 
   let networkContext: EdgeCheckReport['networkContext'];
   if (config.diagEndpoint) {
@@ -103,6 +104,39 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     proxy = { state: pr.markers.length ? 'warning' : 'ok', details: { markers: pr.markers } };
 
     const corporateManaged = networkContext?.networkType === 'corporate' && disableOnCorporate;
+    const dualPathConfig = config.dualPath ?? {};
+    const dualPathEnabled = dualPathConfig.enabled ?? true;
+    if (dualPathEnabled) {
+      const requested: Array<'A' | 'B' | 'C'> = dualPathConfig.variants?.length ? dualPathConfig.variants : ['A', 'B'];
+      const variantsToRun = requested.filter((variant) => !(variant === 'C' && corporateManaged && mode !== 'deep'));
+      if (variantsToRun.length !== requested.length) {
+        const reason = 'corporate SAFE gating skipped dual-path variant C';
+        skipped.push({ probeId: 'dualPathIntegrity', reason });
+        policyApplied.gatedProbes.push({ probeId: 'dualPathIntegrity', reason });
+      }
+      const td = performance.now();
+      const variants = await Promise.all(
+        variantsToRun.map((variant) =>
+          runDiagRequestVariant({
+            diagEndpoint: config.diagEndpoint!,
+            variant,
+            timeoutMs: dualPathConfig.timeoutMs ?? 4000,
+            signingEnabled: config.diagSigning?.enabled ?? false,
+            verificationKey: config.diagSigning?.verificationKey
+          })
+        )
+      );
+      dualPathIntegrity = {
+        state: variants.length ? (variants.some((v) => !v.success || v.signatureVerified === false) ? 'warning' : 'ok') : 'skipped',
+        details: { variants }
+      };
+      findings.push(...classifyDualPathIntegrity(variants));
+      timings.push({ probe: 'dual-path-integrity', durationMs: performance.now() - td });
+      if (!variants.length) skipped.push({ probeId: 'dualPathIntegrity', reason: 'no variants allowed by policy' });
+    } else {
+      skipped.push({ probeId: 'dualPathIntegrity', reason: 'disabled by config' });
+    }
+
     const diagOrigin = new URL(config.diagEndpoint).origin;
     const requestedUrls = config.connectivityUrls?.length ? config.connectivityUrls : DEFAULT_CONNECTIVITY_URLS;
     const allowedUrls: string[] = [];
@@ -197,7 +231,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       connectivity,
       proxyHeuristics: proxy,
       stability,
-      webrtcEgress
+      webrtcEgress,
+      dualPathIntegrity
     };
 
     const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
@@ -224,7 +259,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     };
   }
 
-  ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress'].forEach((probeId) => skipped.push({ probeId, reason: 'diagEndpoint not provided' }));
+  ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress', 'dualPathIntegrity'].forEach((probeId) => skipped.push({ probeId, reason: 'diagEndpoint not provided' }));
 
   const level = aggregateSeverity(findings);
   const confidence = aggregateConfidence(findings);
@@ -241,7 +276,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     connectivity,
     proxyHeuristics: proxy,
     stability,
-    webrtcEgress
+    webrtcEgress,
+    dualPathIntegrity
   };
 
   const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
@@ -263,6 +299,77 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     recommendedActions,
     timings,
     probes: probes as EdgeCheckReport['probes']
+  };
+}
+
+export function classifyDualPathIntegrity(variants: DualPathVariantOutcome[]): Finding[] {
+  if (variants.length < 2) return [];
+  const findings: Finding[] = [];
+  const recommendedActions = ['Avoid sensitive activity on this network.', 'Use a VPN and retest.', 'Switch to a different network.', 'If captive portal suspected: complete login then re-run.'];
+  const signedJson = variants.find((v) => v.signatureVerified === true && v.contentType?.includes('application/json'));
+  const htmlLike = variants.find((v) => v.redirected || v.bodyShape === 'html' || v.contentType?.toLowerCase().includes('text/html'));
+  const signatureFailed = variants.find((v) => v.signatureVerified === false);
+  const blocked = variants.find((v) => !v.success || v.error?.toLowerCase().includes('abort'));
+  const baseline = variants.find((v) => v.variant === 'A');
+
+  if ((signedJson && htmlLike) || signatureFailed) {
+    findings.push({
+      category: 'transport-integrity',
+      level: 'high',
+      confidence: 0.9,
+      reason: signatureFailed
+        ? 'Dual-path signature verification failed for at least one variant; policy-based interception/traffic mediation likely.'
+        : 'Different request variants received mixed signed JSON and HTML/redirect behavior; policy-based interception/traffic mediation likely.',
+      evidence: summarizeDualPathEvidence(variants),
+      recommendedActions
+    });
+    return findings;
+  }
+
+  const missingHeaderInSome = variants.some((v) => !v.hasDiagHeader) && variants.some((v) => v.hasDiagHeader);
+  if ((baseline?.success && blocked && blocked.variant !== 'A') || missingHeaderInSome) {
+    findings.push({
+      category: 'transport-integrity',
+      level: 'medium',
+      confidence: 0.68,
+      reason: missingHeaderInSome
+        ? 'Dual-path variants were treated inconsistently (expected diag header missing on some responses); policy-based interception/traffic mediation likely.'
+        : 'Baseline succeeded while another dual-path variant failed/blocked; policy-based interception/traffic mediation likely.',
+      evidence: summarizeDualPathEvidence(variants),
+      recommendedActions
+    });
+  }
+
+  const minLatency = Math.min(...variants.map((v) => v.latencyMs));
+  const maxLatency = Math.max(...variants.map((v) => v.latencyMs));
+  if (maxLatency > minLatency * 2.5 && !findings.length) {
+    findings.push({
+      category: 'transport-integrity',
+      level: 'low',
+      confidence: 0.35,
+      reason: 'Dual-path latency differed significantly across variants. This can indicate traffic mediation but is weak on its own.',
+      evidence: summarizeDualPathEvidence(variants),
+      recommendedActions
+    });
+  }
+
+  return findings;
+}
+
+function summarizeDualPathEvidence(variants: DualPathVariantOutcome[]) {
+  return {
+    variants: variants.map((variant) => ({
+      variant: variant.variant,
+      method: variant.method,
+      success: variant.success,
+      status: variant.status,
+      redirected: variant.redirected,
+      finalOrigin: variant.finalOrigin,
+      contentType: variant.contentType,
+      hasDiagHeader: variant.hasDiagHeader,
+      signatureVerified: variant.signatureVerified,
+      latencyMs: Math.round(variant.latencyMs)
+    }))
   };
 }
 

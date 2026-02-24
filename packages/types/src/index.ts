@@ -30,6 +30,15 @@ export interface EdgeCheckConfig {
     stunUrls?: string[];
     timeoutMs?: number;
   };
+  diagSigning?: {
+    enabled?: boolean;
+    verificationKey?: string;
+  };
+  dualPath?: {
+    enabled?: boolean;
+    variants?: Array<'A' | 'B' | 'C'>;
+    timeoutMs?: number;
+  };
 }
 
 export interface DnsAnswer {
@@ -67,7 +76,7 @@ export interface ProbeTiming {
 }
 
 export interface Finding {
-  category: 'dns' | 'portal' | 'proxy' | 'connectivity' | 'stability';
+  category: 'dns' | 'portal' | 'proxy' | 'connectivity' | 'stability' | 'transport-integrity';
   level: SeverityLevel;
   confidence: number;
   reason: string;
@@ -169,7 +178,23 @@ export interface EdgeCheckReport {
     proxyHeuristics: ProbeStatus<{ markers: string[] }>;
     stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }>;
     webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>;
+    dualPathIntegrity: ProbeStatus<{ variants: DualPathVariantOutcome[] }>;
   };
+}
+
+export interface DualPathVariantOutcome {
+  variant: 'A' | 'B' | 'C';
+  method: 'GET' | 'POST';
+  success: boolean;
+  status?: number;
+  redirected: boolean;
+  finalOrigin?: string;
+  contentType?: string | null;
+  hasDiagHeader: boolean;
+  signatureVerified?: boolean;
+  latencyMs: number;
+  bodyShape?: 'json-ok' | 'html' | 'unexpected' | 'empty';
+  error?: string;
 }
 
 export interface ProbeDefinition {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseWebrtcCandidate, runEdgeCheck } from '../src/index';
+import { classifyDualPathIntegrity, parseWebrtcCandidate, runEdgeCheck } from '../src/index';
 
 function dohResponse() {
   return { json: async () => ({ Status: 0, Answer: [{ name: 'x', type: 1, data: '1.1.1.1' }] }) };
@@ -102,6 +102,7 @@ describe('runEdgeCheck', () => {
 
     expect(report.policyApplied.gatedProbes.some((p) => p.probeId === 'webrtcEgress')).toBe(true);
     expect(report.probes.webrtcEgress.state).toBe('skipped');
+    expect(report.policyApplied.gatedProbes.some((p) => p.probeId === 'dualPathIntegrity')).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -153,6 +154,48 @@ describe('runEdgeCheck', () => {
       runs: { diagPing: 1 }
     });
     expect(report.probes.captivePortal.details.headerMarkers).toBeDefined();
+  });
+});
+
+
+
+describe('dualPathIntegrity', () => {
+  it('generates high finding for mixed html and signed json behavior', () => {
+    const findings = classifyDualPathIntegrity([
+      {
+        variant: 'A', method: 'GET', success: true, status: 200, redirected: false, hasDiagHeader: true, signatureVerified: true, latencyMs: 100, contentType: 'application/json', bodyShape: 'json-ok'
+      },
+      {
+        variant: 'B', method: 'POST', success: true, status: 200, redirected: true, hasDiagHeader: false, signatureVerified: undefined, latencyMs: 120, contentType: 'text/html', bodyShape: 'html'
+      }
+    ]);
+    expect(findings[0]?.level).toBe('high');
+    expect(findings[0]?.reason).toContain('policy-based interception/traffic mediation likely');
+  });
+
+  it('gates variant C in safe corporate mode', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        ok: true,
+        redirected: false,
+        url,
+        headers: new Headers({ 'content-type': 'application/json', 'X-EdgeCheck-Diag': 'v1' }),
+        text: async () => JSON.stringify({ ok: true, nonce: 'n', ts: 't', edgecheck: { network: { networkType: 'corporate' } } })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+    const report = await runEdgeCheck({
+      canaryDomain: 'canary.example',
+      diagEndpoint: 'https://diag.example/v1/ping',
+      dualPath: { variants: ['A', 'B', 'C'] },
+      policy: { mode: 'safe', disableOnCorporate: true }
+    });
+    expect(report.probes.dualPathIntegrity.details.variants.some((v) => v.variant === 'C')).toBe(false);
+    expect(report.policyApplied.gatedProbes.some((p) => p.probeId === 'dualPathIntegrity')).toBe(true);
+    vi.unstubAllGlobals();
   });
 });
 

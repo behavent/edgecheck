@@ -77,5 +77,7 @@ Environment variables:
 - `NEXT_PUBLIC_EDGECHK_MODE` (`safe` or `deep`)
 - `NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC` (`true` or `false`)
 - `NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY` (`true` or `false`)
+- `NEXT_PUBLIC_EDGECHK_DUALPATH_ENABLED` (`true` or `false`)
+- `NEXT_PUBLIC_EDGECHK_DUALPATH_VARIANTS` (comma-separated `A,B` or `A,B,C`)
 
 If `diagEndpoint` is omitted, portal/proxy/connectivity/stability probes are explicitly marked as skipped.
