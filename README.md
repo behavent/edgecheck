@@ -41,6 +41,16 @@ const report = await runEdgeCheck({
 });
 ```
 
+## How scoring works
+
+EdgeCheck returns three additive score objects in `report.scores`:
+
+- `integrity` (integrity concern)
+- `managed` (managed/mediated likelihood)
+- `privacyRelay` (privacy relay likely indicator)
+
+These are derived from a weighted 4-layer model (DNS integrity, transport integrity, classification context, and deep-mode egress support). See [docs/detection-model.md](docs/detection-model.md) for formulas and thresholds.
+
 ## Probe modes and privacy
 
 - **SAFE mode (default):** minimal non-invasive probes.

@@ -105,6 +105,26 @@ export default function Home() {
           <h2>Overall: <span>{(report.level ?? 'info').toUpperCase()}</span> ({Math.round((report.confidence ?? 0) * 100)}% confidence)</h2>
           <p>{report.summary ?? 'No summary.'}</p>
 
+
+          <h3>Scoring</h3>
+          <p style={{ fontSize: 13, color: '#555' }}>Privacy Relay Likely is an indicator and does not mean an unsafe network by itself.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12, marginBottom: 12 }}>
+            {([
+              { key: 'integrity', title: 'Integrity Concern', value: report.scores.integrity },
+              { key: 'managed', title: 'Managed/Mediated Likelihood', value: report.scores.managed },
+              { key: 'privacyRelay', title: 'Privacy Relay Likely', value: report.scores.privacyRelay }
+            ] as const).map((card) => (
+              <section key={card.key} style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12 }}>
+                <h4 style={{ marginTop: 0 }}>{card.title}</h4>
+                <p style={{ margin: '4px 0' }}>Level: <strong>{card.value.level.toUpperCase()}</strong></p>
+                <p style={{ margin: '4px 0' }}>Score: {Math.round(card.value.score * 100)}%</p>
+                <ul>
+                  {card.value.reasons.map((reason) => <li key={`${card.key}-${reason}`}>{reason}</li>)}
+                </ul>
+              </section>
+            ))}
+          </div>
+
           <h3>Policy Applied</h3>
           <ul>
             <li>Mode: {report.mode ?? 'safe'}</li>

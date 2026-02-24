@@ -4,6 +4,13 @@ export type ProbeImpact = 'low' | 'medium';
 export type EdgeCheckMode = 'safe' | 'deep';
 export type NetworkType = 'residential' | 'mobile' | 'hosting' | 'corporate' | 'unknown';
 export type LikelyLevel = 'none' | 'low' | 'medium' | 'high';
+export type RiskLevel = 'none' | 'low' | 'medium' | 'high';
+
+export interface ScoreBreakdown {
+  score: number;
+  level: RiskLevel;
+  reasons: string[];
+}
 
 export interface CanaryExpectation {
   name: string;
@@ -188,6 +195,11 @@ export interface EdgeCheckReport {
       details?: { diagHint?: string; webrtcHint?: string };
     };
   };
+  scores: {
+    integrity: ScoreBreakdown;
+    managed: ScoreBreakdown;
+    privacyRelay: ScoreBreakdown;
+  };
   findings: Finding[];
   probeSummary: ProbeSummaryItem[];
   skipped: SkippedProbe[];
@@ -221,4 +233,3 @@ export interface DualPathVariantOutcome {
   bodyShape?: 'json-ok' | 'html' | 'unexpected' | 'empty';
   error?: string;
 }
-
