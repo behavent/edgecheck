@@ -61,11 +61,6 @@ export interface DnsAnswer {
   data: string;
 }
 
-export interface DnsQuestion {
-  name: string;
-  type: number;
-}
-
 export interface DnsWireJson {
   Status: number;
   Answer?: DnsAnswer[];
@@ -135,7 +130,6 @@ export interface CaptivePortalEvidence {
     reasonCodes?: string[];
     matchedRuleIds?: string[];
   };
-  diagClassification?: NetworkClassification;
 }
 
 export interface ProbeStatus<T = Record<string, unknown>> {
@@ -228,10 +222,3 @@ export interface DualPathVariantOutcome {
   error?: string;
 }
 
-export interface ProbeDefinition {
-  probeId: string;
-  impact: ProbeImpact;
-  requiresDeepMode: boolean;
-  requiresWebrtcAllowed: boolean;
-  mayContactThirdParties: boolean;
-}

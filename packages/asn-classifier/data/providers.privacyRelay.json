@@ -12,5 +12,29 @@
     "privacyRelayLikely": "high",
     "confidence": 0.86,
     "reasonCodes": ["PRIVACY_RELAY_TOR_KEYWORD"]
+  },
+  {
+    "id": "KNOWN_PRIVACY_RELAY_KEYWORDS",
+    "priority": 80,
+    "match": { "orgContains": ["vpn", "wireguard", "openvpn", "proxy", "tunnel"] },
+    "networkType": "unknown",
+    "confidence": 0.5,
+    "reasonCodes": ["PRIVACY_RELAY_KEYWORD"]
+  },
+  {
+    "id": "CLOUDFLARE_WARP_HINT",
+    "priority": 85,
+    "match": { "orgContains": ["cloudflare"] },
+    "networkType": "hosting",
+    "confidence": 0.4,
+    "reasonCodes": ["PRIVACY_RELAY_POSSIBLE"]
+  },
+  {
+    "id": "AWS_EGRESS_HINT",
+    "priority": 85,
+    "match": { "orgContains": ["amazon"] },
+    "networkType": "hosting",
+    "confidence": 0.4,
+    "reasonCodes": ["PRIVACY_RELAY_POSSIBLE"]
   }
 ]

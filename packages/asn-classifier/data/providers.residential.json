@@ -1,16 +1,50 @@
 [
   {
-    "id": "COMCAST",
-    "match": { "orgContains": ["comcast", "xfinity"], "priority": 80 },
+    "id": "TELSTRA_RES",
+    "priority": 70,
+    "match": { "countryIn": ["AU"], "orgContains": ["telstra"] },
     "networkType": "residential",
     "confidence": 0.75,
     "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
   },
   {
-    "id": "TELSTRA",
-    "match": { "orgContains": ["telstra"], "priority": 75 },
+    "id": "OPTUS_RES",
+    "priority": 70,
+    "match": { "countryIn": ["AU"], "orgContains": ["optus", "singtel"] },
     "networkType": "residential",
     "confidence": 0.7,
     "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
+    "id": "TPG_RES",
+    "priority": 70,
+    "match": { "countryIn": ["AU"], "orgContains": ["tpg", "iinet", "internode", "vodafone hutchison"] },
+    "networkType": "residential",
+    "confidence": 0.7,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
+    "id": "AUSSIE_BB_RES",
+    "priority": 65,
+    "match": { "countryIn": ["AU"], "orgContains": ["aussie broadband"] },
+    "networkType": "residential",
+    "confidence": 0.7,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
+    "id": "VOCUS_RES",
+    "priority": 65,
+    "match": { "countryIn": ["AU"], "orgContains": ["vocus"] },
+    "networkType": "residential",
+    "confidence": 0.65,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
+    "id": "NBN_CO_CONTEXT",
+    "priority": 40,
+    "match": { "countryIn": ["AU"], "orgContains": ["nbn"] },
+    "networkType": "unknown",
+    "confidence": 0.4,
+    "reasonCodes": ["ASN_WHOLESALE_BACKBONE"]
   }
 ]

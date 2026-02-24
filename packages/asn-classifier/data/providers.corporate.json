@@ -1,16 +1,58 @@
 [
   {
-    "id": "ZSCALER",
-    "match": { "orgContains": ["zscaler"], "priority": 95 },
+    "id": "ZSCALER_CORP",
+    "priority": 95,
+    "match": { "orgContains": ["zscaler"] },
     "networkType": "corporate",
-    "confidence": 0.82,
-    "reasonCodes": ["ASN_CORPORATE_GATEWAY"]
+    "confidence": 0.7,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
   },
   {
-    "id": "NETSKOPE",
-    "match": { "orgContains": ["netskope"], "priority": 95 },
+    "id": "NETSKOPE_CORP",
+    "priority": 95,
+    "match": { "orgContains": ["netskope"] },
     "networkType": "corporate",
-    "confidence": 0.82,
-    "reasonCodes": ["ASN_CORPORATE_GATEWAY"]
+    "confidence": 0.7,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
+  },
+  {
+    "id": "PALO_ALTO_CORP",
+    "priority": 90,
+    "match": { "orgContains": ["palo alto", "pan", "prisma access"] },
+    "networkType": "corporate",
+    "confidence": 0.6,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
+  },
+  {
+    "id": "FORTINET_CORP",
+    "priority": 90,
+    "match": { "orgContains": ["fortinet", "fortigate"] },
+    "networkType": "corporate",
+    "confidence": 0.6,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
+  },
+  {
+    "id": "CISCO_CORP",
+    "priority": 85,
+    "match": { "orgContains": ["cisco", "umbrella"] },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
+  },
+  {
+    "id": "BLUECOAT_CORP",
+    "priority": 85,
+    "match": { "orgContains": ["blue coat", "broadcom"] },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
+  },
+  {
+    "id": "CHECKPOINT_CORP",
+    "priority": 80,
+    "match": { "orgContains": ["check point"] },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": ["CORP_SECURITY_GATEWAY"]
   }
 ]

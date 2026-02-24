@@ -1,16 +1,74 @@
 [
   {
-    "id": "CF",
-    "match": { "orgContains": ["cloudflare"], "asnIn": [13335], "priority": 100 },
-    "networkType": "hosting",
-    "confidence": 0.85,
-    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
-  },
-  {
-    "id": "AWS",
-    "match": { "orgContains": ["amazon", "aws"], "priority": 90 },
+    "id": "CLOUDFLARE_HOSTING",
+    "priority": 90,
+    "match": { "orgContains": ["cloudflare"] },
     "networkType": "hosting",
     "confidence": 0.8,
     "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "AWS_HOSTING",
+    "priority": 90,
+    "match": { "orgContains": ["amazon.com", "amazon aws", "aws", "amazon technologies"] },
+    "networkType": "hosting",
+    "confidence": 0.8,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "GCP_HOSTING",
+    "priority": 90,
+    "match": { "orgContains": ["google cloud", "google llc"] },
+    "networkType": "hosting",
+    "confidence": 0.75,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "AZURE_HOSTING",
+    "priority": 90,
+    "match": { "orgContains": ["microsoft", "azure"] },
+    "networkType": "hosting",
+    "confidence": 0.75,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "DIGITALOCEAN_HOSTING",
+    "priority": 85,
+    "match": { "orgContains": ["digitalocean"] },
+    "networkType": "hosting",
+    "confidence": 0.8,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "HETZNER_HOSTING",
+    "priority": 85,
+    "match": { "orgContains": ["hetzner"] },
+    "networkType": "hosting",
+    "confidence": 0.8,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "OVH_HOSTING",
+    "priority": 85,
+    "match": { "orgContains": ["ovh"] },
+    "networkType": "hosting",
+    "confidence": 0.75,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "AKAMAI_HOSTING",
+    "priority": 80,
+    "match": { "orgContains": ["akamai"] },
+    "networkType": "hosting",
+    "confidence": 0.65,
+    "reasonCodes": ["ASN_EDGE_PROVIDER"]
+  },
+  {
+    "id": "FASTLY_HOSTING",
+    "priority": 80,
+    "match": { "orgContains": ["fastly"] },
+    "networkType": "hosting",
+    "confidence": 0.7,
+    "reasonCodes": ["ASN_EDGE_PROVIDER"]
   }
 ]

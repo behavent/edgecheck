@@ -94,6 +94,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   let dualPathPolicyMediationLikely = false;
 
   let networkContext: EdgeCheckReport['networkContext'];
+  let indicators: EdgeCheckReport['indicators'];
+
   if (config.diagEndpoint) {
     const tp = performance.now();
     const evidence = await runDiagFetch(config.diagEndpoint, fetchTimeout);
@@ -120,8 +122,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
         skipped.push({ probeId: 'dualPathIntegrity', reason });
         policyApplied.gatedProbes.push({ probeId: 'dualPathIntegrity', reason });
       }
-    const td = performance.now();
-    const variants = await Promise.all(
+      const td = performance.now();
+      const variants = await Promise.all(
         variantsToRun.map((variant) =>
           runDiagRequestVariant({
             diagEndpoint: config.diagEndpoint!,
@@ -223,7 +225,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       timings.push({ probe: 'webrtc-egress', durationMs: performance.now() - tw });
     }
 
-    const indicators = generateIndicators({
+    indicators = generateIndicators({
       networkContext,
       diagPrivacyRelay: evidence.diagPrivacyRelay,
       proxyMarkers: proxy.details.markers,
@@ -234,51 +236,11 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       nxDomainHijackDetected: nx.suspiciousResolvers.length > 0,
       includeMatchedRuleIds: config.debug?.includeMatchedRuleIds ?? false
     });
-
-    const level = aggregateSeverity(findings);
-    const confidence = aggregateConfidence(findings);
-    const recommendedActions = aggregateRecommendedActions(findings);
-    const summary = findings.length
-      ? `${findings.length} finding(s) detected with overall ${level} risk.`
-      : 'No direct anomalies detected by configured probes.';
-
-    const probes = {
-      dns: { state: 'ok', details: { records: dnsRecords } },
-      nxDomainHijack: { state: nx.suspiciousResolvers.length ? 'warning' : 'ok', details: { suspiciousResolvers: nx.suspiciousResolvers, testDomain: randomName } },
-      canaries: { state: canaryState, details: { checked: config.expectedCanaries?.map((c) => c.name) ?? [], mismatches: canaryMismatches } },
-      captivePortal,
-      connectivity,
-      proxyHeuristics: proxy,
-      stability,
-      webrtcEgress,
-      dualPathIntegrity
-    };
-
-    const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
-      probeId,
-      state: probe.state as ProbeSummaryItem['state'],
-      reason: probe.state === 'skipped' ? (skipped.find((s) => s.probeId === probeId)?.reason ?? 'not run') : probe.state
-    }));
-
-    return {
-      level,
-      summary,
-      confidence,
-      mode,
-      policyApplied,
-      networkContext,
-      indicators,
-      findings,
-      probeSummary,
-      skipped,
-      limitations,
-      recommendedActions,
-      timings,
-      probes: probes as EdgeCheckReport['probes']
-    };
+  } else {
+    ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress', 'dualPathIntegrity'].forEach((probeId) =>
+      skipped.push({ probeId, reason: 'diagEndpoint not provided' })
+    );
   }
-
-  ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress', 'dualPathIntegrity'].forEach((probeId) => skipped.push({ probeId, reason: 'diagEndpoint not provided' }));
 
   const level = aggregateSeverity(findings);
   const confidence = aggregateConfidence(findings);
@@ -311,6 +273,8 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     confidence,
     mode,
     policyApplied,
+    networkContext,
+    indicators,
     findings,
     probeSummary,
     skipped,
