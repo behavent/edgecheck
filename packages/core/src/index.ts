@@ -91,12 +91,14 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     state: 'skipped', details: { srflxCandidateCount: 0 }
   };
   let dualPathIntegrity: ProbeStatus<{ variants: DualPathVariantOutcome[] }> = { state: 'skipped', details: { variants: [] } };
+  let dualPathPolicyMediationLikely = false;
 
   let networkContext: EdgeCheckReport['networkContext'];
   if (config.diagEndpoint) {
     const tp = performance.now();
     const evidence = await runDiagFetch(config.diagEndpoint, fetchTimeout);
     networkContext = evidence.diagNetworkContext;
+    if (networkContext && !(config.debug?.includeMatchedRuleIds ?? false)) delete networkContext.matchedRuleIds;
 
     const portalFindings = classifyPortalEvidence(evidence);
     findings.push(...portalFindings);
@@ -134,6 +136,7 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       findings.push(...dualPathFindings);
       const hasHigh = dualPathFindings.some((f) => f.level === 'high');
       const hasMediumOrLow = !hasHigh && dualPathFindings.some((f) => f.level === 'medium' || f.level === 'low');
+      dualPathPolicyMediationLikely = hasHigh || hasMediumOrLow;
       dualPathIntegrity = {
         state: variants.length
           ? hasHigh
@@ -226,7 +229,10 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       proxyMarkers: proxy.details.markers,
       webrtcHint: webrtcEgress.details.hint,
       mode,
-      allowWebrtc
+      allowWebrtc,
+      dualPathPolicyMediationLikely,
+      nxDomainHijackDetected: nx.suspiciousResolvers.length > 0,
+      includeMatchedRuleIds: config.debug?.includeMatchedRuleIds ?? false
     });
 
     const level = aggregateSeverity(findings);
@@ -465,32 +471,60 @@ function generateIndicators(params: {
   webrtcHint?: string;
   mode: EdgeCheckMode;
   allowWebrtc: boolean;
+  dualPathPolicyMediationLikely: boolean;
+  nxDomainHijackDetected: boolean;
+  includeMatchedRuleIds: boolean;
 }): EdgeCheckReport['indicators'] {
   const indicators: EdgeCheckReport['indicators'] = {};
+
+  const managedReasonCodes: string[] = [];
+  let managedScore = 0;
+  if (params.networkContext?.networkType === 'corporate') {
+    managedScore += 2;
+    managedReasonCodes.push('NETWORK_TYPE_CORPORATE');
+  }
+  if (params.dualPathPolicyMediationLikely) {
+    managedScore += 2;
+    managedReasonCodes.push('DUAL_PATH_POLICY_MEDIATION');
+  }
+  if (params.proxyMarkers.length) {
+    managedScore += 1;
+    managedReasonCodes.push('PROXY_HEADER_HEURISTICS');
+  }
+  if (params.nxDomainHijackDetected) {
+    managedReasonCodes.push('DNS_TAMPERING_SIGNAL');
+  }
+  indicators.managedNetworkLikely = {
+    level: managedScore >= 4 ? 'high' : managedScore >= 2 ? 'medium' : managedScore >= 1 ? 'low' : 'none',
+    confidence: managedScore >= 4 ? 0.85 : managedScore >= 2 ? 0.7 : managedScore >= 1 ? 0.45 : 0.25,
+    reasonCodes: managedReasonCodes.length ? managedReasonCodes : ['NO_MATCH']
+  };
+
   if (params.diagPrivacyRelay?.level) {
     indicators.privacyRelayLikely = {
       level: params.diagPrivacyRelay.level,
       confidence: params.diagPrivacyRelay.confidence ?? 0.8,
-      reasons: params.diagPrivacyRelay.reasonCodes ?? ['diag_endpoint_signal']
+      reasonCodes: params.diagPrivacyRelay.reasonCodes ?? ['DIAG_ENDPOINT_SIGNAL'],
+      matchedRuleIds: params.includeMatchedRuleIds ? params.diagPrivacyRelay.matchedRuleIds : undefined
     };
   } else {
-    const reasons: string[] = [];
+    const reasonCodes: string[] = [];
     let score = 0;
     if (params.networkContext?.networkType === 'hosting') {
       score += 2;
-      reasons.push('network_type_hosting');
+      reasonCodes.push('NETWORK_TYPE_HOSTING');
     }
     if (params.proxyMarkers.length) {
       score += 1;
-      reasons.push('proxy_header_heuristics');
+      reasonCodes.push('PROXY_HEADER_HEURISTICS');
     }
-    if (params.mode === 'deep' && params.allowWebrtc && params.webrtcHint && params.networkContext?.networkType === 'hosting') {
+    if (params.mode === 'deep' && params.allowWebrtc && params.webrtcHint) {
       score += 1;
-      reasons.push('webrtc_supporting_signal');
+      reasonCodes.push('WEBRTC_MISMATCH_SUPPORTING');
     }
 
-    const level = score >= 3 ? 'medium' : score >= 1 ? 'low' : 'none';
-    indicators.privacyRelayLikely = { level, confidence: score >= 3 ? 0.66 : score >= 1 ? 0.4 : 0.2, reasons };
+    const level = score >= 4 ? 'high' : score >= 3 ? 'medium' : score >= 1 ? 'low' : 'none';
+    indicators.privacyRelayLikely = { level, confidence: score >= 4 ? 0.84 : score >= 3 ? 0.66 : score >= 1 ? 0.4 : 0.2, reasonCodes };
   }
 
   if (params.mode === 'deep' && params.allowWebrtc) {

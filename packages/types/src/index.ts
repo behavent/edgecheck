@@ -3,6 +3,7 @@ export type SeverityLevel = 'info' | 'low' | 'medium' | 'high';
 export type ProbeImpact = 'low' | 'medium';
 export type EdgeCheckMode = 'safe' | 'deep';
 export type NetworkType = 'residential' | 'mobile' | 'hosting' | 'corporate' | 'unknown';
+export type LikelyLevel = 'none' | 'low' | 'medium' | 'high';
 
 export interface CanaryExpectation {
   name: string;
@@ -47,6 +48,9 @@ export interface EdgeCheckConfig {
     enabled?: boolean;
     variants?: Array<'A' | 'B' | 'C'>;
     timeoutMs?: number;
+  };
+  debug?: {
+    includeMatchedRuleIds?: boolean;
   };
 }
 
@@ -101,7 +105,16 @@ export interface NetworkContext {
   city?: string;
   networkType?: NetworkType;
   confidence?: number;
+  reasonCodes?: string[];
+  matchedRuleIds?: string[];
   sources?: string[];
+}
+
+export interface NetworkClassification {
+  networkType: NetworkType;
+  confidence: number;
+  reasonCodes: string[];
+  matchedRuleIds?: string[];
 }
 
 export interface CaptivePortalEvidence {
@@ -117,10 +130,12 @@ export interface CaptivePortalEvidence {
   ts?: string;
   diagNetworkContext?: NetworkContext;
   diagPrivacyRelay?: {
-    level?: 'none' | 'low' | 'medium' | 'high';
+    level?: LikelyLevel;
     confidence?: number;
     reasonCodes?: string[];
+    matchedRuleIds?: string[];
   };
+  diagClassification?: NetworkClassification;
 }
 
 export interface ProbeStatus<T = Record<string, unknown>> {
@@ -161,10 +176,17 @@ export interface EdgeCheckReport {
   policyApplied: PolicyApplied;
   networkContext?: NetworkContext;
   indicators?: {
-    privacyRelayLikely?: {
-      level: 'none' | 'low' | 'medium' | 'high';
+    managedNetworkLikely?: {
+      level: LikelyLevel;
       confidence: number;
-      reasons: string[];
+      reasonCodes: string[];
+      matchedRuleIds?: string[];
+    };
+    privacyRelayLikely?: {
+      level: LikelyLevel;
+      confidence: number;
+      reasonCodes: string[];
+      matchedRuleIds?: string[];
     };
     webrtcEgressMismatch?: {
       detected: boolean;

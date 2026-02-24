@@ -26,6 +26,7 @@ export default function Home() {
   const [allowWebrtc, setAllowWebrtc] = useState(envAllowWebrtc);
   const [allowThirdParty, setAllowThirdParty] = useState(envAllowThirdParty);
   const [showDetails, setShowDetails] = useState(false);
+  const [showDebugDetails, setShowDebugDetails] = useState(false);
   const [dualPathEnabled, setDualPathEnabled] = useState(envDualPathEnabled);
 
   const run = async () => {
@@ -44,7 +45,8 @@ export default function Home() {
         dualPath: {
           enabled: dualPathEnabled,
           variants: envDualPathVariants as Array<'A' | 'B' | 'C'>
-        }
+        },
+        debug: { includeMatchedRuleIds: showDebugDetails }
       };
       const res = await fetch('/api/edgecheck', {
         method: 'POST',
@@ -91,6 +93,9 @@ export default function Home() {
         <label>
           <input type='checkbox' checked={dualPathEnabled} onChange={(e) => setDualPathEnabled(e.target.checked)} /> Enable Dual-Path Integrity probe
         </label>
+        <label>
+          <input type='checkbox' checked={showDebugDetails} onChange={(e) => setShowDebugDetails(e.target.checked)} /> Show debug details
+        </label>
       </div>
       <button onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run EdgeCheck'}</button>
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
@@ -114,16 +119,19 @@ export default function Home() {
                 <li>ASN / Org: {report.networkContext.asn ?? 'n/a'}{report.networkContext.org ? ` — ${report.networkContext.org}` : ''}</li>
                 <li>Location: {[report.networkContext.country, report.networkContext.region, report.networkContext.city].filter(Boolean).join(' / ') || 'n/a'}</li>
                 <li>Network Type: {report.networkContext.networkType ?? 'unknown'} ({Math.round((report.networkContext.confidence ?? 0) * 100)}%)</li>
+                <li>Classification reasons: {(report.networkContext.reasonCodes ?? []).join(', ') || 'n/a'}</li>
+                {showDebugDetails && <li>Matched rules: {(report.networkContext.matchedRuleIds ?? []).join(', ') || 'n/a'}</li>}
               </ul>
               <p style={{ marginBottom: 0, fontSize: 13, color: '#555' }}>Derived from edge metadata; no IP is stored or displayed.</p>
             </section>
           )}
 
-          <h3>Privacy relay likely</h3>
-          <p>
-            Level: {report.indicators?.privacyRelayLikely?.level ?? 'none'} ({Math.round((report.indicators?.privacyRelayLikely?.confidence ?? 0) * 100)}%)
-          </p>
-          <ul>{(report.indicators?.privacyRelayLikely?.reasons ?? []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+          <h3>Indicators</h3>
+          <p>Managed network likely: {report.indicators?.managedNetworkLikely?.level ?? 'none'} ({Math.round((report.indicators?.managedNetworkLikely?.confidence ?? 0) * 100)}%)</p>
+          <ul>{(report.indicators?.managedNetworkLikely?.reasonCodes ?? []).map((reason) => <li key={`mn-${reason}`}>{reason}</li>)}</ul>
+          <p>Privacy relay likely: {report.indicators?.privacyRelayLikely?.level ?? 'none'} ({Math.round((report.indicators?.privacyRelayLikely?.confidence ?? 0) * 100)}%)</p>
+          <ul>{(report.indicators?.privacyRelayLikely?.reasonCodes ?? []).map((reason) => <li key={`pr-${reason}`}>{reason}</li>)}</ul>
+          {showDebugDetails && <p>Privacy relay matched rules: {(report.indicators?.privacyRelayLikely?.matchedRuleIds ?? []).join(', ') || 'n/a'}</p>}
 
           <h3>Probe Progress</h3>
           <ul>{(report.probeSummary ?? []).map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>

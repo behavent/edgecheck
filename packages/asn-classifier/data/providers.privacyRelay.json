@@ -1,0 +1,16 @@
+[
+  {
+    "id": "MULLVAD",
+    "match": { "orgContains": ["mullvad"], "priority": 95 },
+    "privacyRelayLikely": "high",
+    "confidence": 0.9,
+    "reasonCodes": ["PRIVACY_RELAY_PROVIDER_KEYWORD"]
+  },
+  {
+    "id": "TOR_EXIT",
+    "match": { "orgRegex": ["\\btor\\b"], "priority": 90 },
+    "privacyRelayLikely": "high",
+    "confidence": 0.86,
+    "reasonCodes": ["PRIVACY_RELAY_TOR_KEYWORD"]
+  }
+]
