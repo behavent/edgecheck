@@ -6,6 +6,8 @@ import type { EdgeCheckConfig, EdgeCheckReport, Finding } from '@edgecheck/core'
 const envDefaultMode = process.env.NEXT_PUBLIC_EDGECHK_MODE === 'deep' ? 'deep' : 'safe';
 const envAllowWebrtc = process.env.NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC === 'true';
 const envAllowThirdParty = process.env.NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY === 'true';
+const envDualPathEnabled = process.env.NEXT_PUBLIC_EDGECHK_DUALPATH_ENABLED !== 'false';
+const envDualPathVariants = (process.env.NEXT_PUBLIC_EDGECHK_DUALPATH_VARIANTS || 'A,B').split(',').map((v) => v.trim().toUpperCase()).filter(Boolean);
 
 const baseConfig: EdgeCheckConfig = {
   canaryDomain: process.env.NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN || 'canary.behavent.io',
@@ -24,6 +26,7 @@ export default function Home() {
   const [allowWebrtc, setAllowWebrtc] = useState(envAllowWebrtc);
   const [allowThirdParty, setAllowThirdParty] = useState(envAllowThirdParty);
   const [showDetails, setShowDetails] = useState(false);
+  const [dualPathEnabled, setDualPathEnabled] = useState(envDualPathEnabled);
 
   const run = async () => {
     setBusy(true);
@@ -37,6 +40,10 @@ export default function Home() {
           allowWebrtc,
           allowThirdPartyConnectivityUrls: allowThirdParty,
           disableOnCorporate: true
+        },
+        dualPath: {
+          enabled: dualPathEnabled,
+          variants: envDualPathVariants as Array<'A' | 'B' | 'C'>
         }
       };
       const res = await fetch('/api/edgecheck', {
@@ -81,6 +88,9 @@ export default function Home() {
         <label>
           <input type='checkbox' checked={allowThirdParty} onChange={(e) => setAllowThirdParty(e.target.checked)} /> Allow third-party connectivity URLs
         </label>
+        <label>
+          <input type='checkbox' checked={dualPathEnabled} onChange={(e) => setDualPathEnabled(e.target.checked)} /> Enable Dual-Path Integrity probe
+        </label>
       </div>
       <button onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run EdgeCheck'}</button>
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
@@ -117,6 +127,21 @@ export default function Home() {
 
           <h3>Probe Progress</h3>
           <ul>{(report.probeSummary ?? []).map((p) => <li key={p.probeId}>{p.probeId}: {p.state} {p.state === 'skipped' ? `(${p.reason})` : ''}</li>)}</ul>
+
+
+          <section style={{ border: '1px solid #ddd', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+            <h3 style={{ marginTop: 0 }}>Traffic Mediation Check (Dual-Path)</h3>
+            <p style={{ marginTop: 0, fontSize: 13 }}>
+              This compares how the network treats different request patterns. It can indicate managed inspection/proxy behavior but does not prove TLS MITM.
+            </p>
+            <ul>
+              {(report.probes.dualPathIntegrity.details.variants ?? []).map((v) => (
+                <li key={v.variant}>
+                  {v.variant} ({v.method}): status {v.status ?? 'n/a'}, success={String(v.success)}, sig={String(v.signatureVerified)}, redirected={String(v.redirected)}, html={String(v.bodyShape === 'html')}
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <h3>Findings by Category</h3>
           {Object.keys(findingsByCategory).length === 0 && <p>No findings.</p>}

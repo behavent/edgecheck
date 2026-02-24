@@ -18,10 +18,28 @@ This context is informational and heuristic, and should not be used as definitiv
 
 ## Safe vs Deep probe modes
 
-- **SAFE (default):** non-invasive baseline probes (DoH checks, NXDOMAIN hijack checks, diag-origin connectivity).
+- **SAFE (default):** non-invasive baseline probes (DoH checks, NXDOMAIN hijack checks, diag-origin connectivity, dual-path integrity A/B).
 - **DEEP (opt-in):** enables additional probes and optional WebRTC egress checks when explicitly allowed.
 
 Deep probes are still browser-safe and heuristic.
+
+## Traffic Mediation Check (Dual-Path)
+
+EdgeCheck includes a `dualPathIntegrity` probe in `transport-integrity` that compares multiple request variants against the same EdgeCheck-controlled diag endpoint.
+
+- Variant A (baseline): `GET /v1/ping?nonce=...&variant=a`
+- Variant B: `POST /v1/ping?nonce=...&variant=b` with harmless JSON body and headers
+- Optional Variant C: HTML-accepting GET variant (typically deep-only on corporate-gated SAFE runs)
+
+When configured with diag signing keys, each response signature is verified against a canonical string that includes `method` and `variant`.
+
+Findings use conservative language:
+
+- **High:** mixed signed JSON vs HTML/redirect behaviors across variants, or variant signature verification failure.
+- **Medium:** baseline success with variant-specific blocks/timeouts, or expected diag header missing on some variants.
+- **Low:** significant latency divergence only.
+
+This can indicate **policy-based interception / traffic mediation likely**. It does **not** claim confirmed TLS MITM.
 
 ## Privacy relay likely indicator
 
