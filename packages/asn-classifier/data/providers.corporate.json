@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ZSCALER",
+    "match": { "orgContains": ["zscaler"], "priority": 95 },
+    "networkType": "corporate",
+    "confidence": 0.82,
+    "reasonCodes": ["ASN_CORPORATE_GATEWAY"]
+  },
+  {
+    "id": "NETSKOPE",
+    "match": { "orgContains": ["netskope"], "priority": 95 },
+    "networkType": "corporate",
+    "confidence": 0.82,
+    "reasonCodes": ["ASN_CORPORATE_GATEWAY"]
+  }
+]

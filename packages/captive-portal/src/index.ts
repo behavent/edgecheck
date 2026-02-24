@@ -152,8 +152,10 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
             country: asString(parsed.edgecheck.network.country),
             region: asString(parsed.edgecheck.network.region),
             city: asString(parsed.edgecheck.network.city),
-            networkType: asNetworkType(parsed.edgecheck.network.networkType),
-            confidence: asNumber(parsed.edgecheck.network.confidence),
+            networkType: asNetworkType(parsed.edgecheck.classification?.networkType ?? parsed.edgecheck.network.networkType),
+            confidence: asNumber(parsed.edgecheck.classification?.confidence ?? parsed.edgecheck.network.confidence),
+            reasonCodes: Array.isArray(parsed.edgecheck.classification?.reasonCodes) ? parsed.edgecheck.classification.reasonCodes : [],
+            matchedRuleIds: Array.isArray(parsed.edgecheck.classification?.matchedRuleIds) ? parsed.edgecheck.classification.matchedRuleIds : undefined,
             sources: ['diagEndpoint']
           }
         : undefined,
@@ -161,7 +163,8 @@ export async function runDiagFetch(diagEndpoint: string, timeoutMs = 3000): Prom
         ? {
             level: parsed.edgecheck.privacyRelay.level,
             confidence: parsed.edgecheck.privacyRelay.confidence,
-            reasonCodes: Array.isArray(parsed.edgecheck.privacyRelay.reasonCodes) ? parsed.edgecheck.privacyRelay.reasonCodes : []
+            reasonCodes: Array.isArray(parsed.edgecheck.privacyRelay.reasonCodes) ? parsed.edgecheck.privacyRelay.reasonCodes : [],
+            matchedRuleIds: Array.isArray(parsed.edgecheck.privacyRelay.matchedRuleIds) ? parsed.edgecheck.privacyRelay.matchedRuleIds : undefined
           }
         : undefined
     };

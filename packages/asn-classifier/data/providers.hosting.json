@@ -1,0 +1,16 @@
+[
+  {
+    "id": "CF",
+    "match": { "orgContains": ["cloudflare"], "asnIn": [13335], "priority": 100 },
+    "networkType": "hosting",
+    "confidence": 0.85,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  },
+  {
+    "id": "AWS",
+    "match": { "orgContains": ["amazon", "aws"], "priority": 90 },
+    "networkType": "hosting",
+    "confidence": 0.8,
+    "reasonCodes": ["ASN_HOSTING_PROVIDER"]
+  }
+]
