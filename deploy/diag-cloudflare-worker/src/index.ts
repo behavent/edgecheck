@@ -1,24 +1,9 @@
+import { classifyNetwork, classifyPrivacyRelay } from '@edgecheck/asn-classifier';
+
 export interface Env {
   ALLOWED_ORIGINS?: string;
   DIAG_SIGNING_PRIVATE_KEY_B64?: string;
 }
-
-type NetworkType = 'residential' | 'mobile' | 'hosting' | 'corporate' | 'unknown';
-
-type NetworkPayload = {
-  asn: number | null;
-  org: string | null;
-  country: string | null;
-  region: string | null;
-  city: string | null;
-  networkType: NetworkType;
-  confidence: number;
-};
-
-const HOSTING_KEYWORDS = ['amazon', 'aws', 'google cloud', 'gcp', 'microsoft', 'azure', 'digitalocean', 'linode', 'ovh', 'hetzner', 'oracle cloud', 'vultr', 'cloudflare'];
-const MOBILE_KEYWORDS = ['wireless', 'mobile', 'cellular', 'verizon', 't-mobile', 'tmobile', 'at&t', 'vodafone', 'orange', 'telefonica', 'airtel', 'jio'];
-const RESIDENTIAL_KEYWORDS = ['comcast', 'xfinity', 'spectrum', 'charter', 'cox', 'centurylink', 'bell', 'rogers', 'shaw', 'telus', 'isp'];
-const CORPORATE_PROXY_KEYWORDS = ['netskope', 'zscaler', 'fortinet', 'palo alto'];
 
 const corsHeaders = (origin: string | null, env: Env) => {
   const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((v) => v.trim()).filter(Boolean);
@@ -31,32 +16,24 @@ const corsHeaders = (origin: string | null, env: Env) => {
   };
 };
 
-function includesAny(value: string, keywords: string[]): boolean {
-  return keywords.some((keyword) => value.includes(keyword));
-}
-
-function classifyNetwork(org: string | null, asn: number | null): Pick<NetworkPayload, 'networkType' | 'confidence'> {
-  const haystack = `${org ?? ''} as${asn ?? ''}`.toLowerCase();
-  if (includesAny(haystack, HOSTING_KEYWORDS)) return { networkType: 'hosting', confidence: 0.7 };
-  if (includesAny(haystack, MOBILE_KEYWORDS)) return { networkType: 'mobile', confidence: 0.7 };
-  if (includesAny(haystack, RESIDENTIAL_KEYWORDS)) return { networkType: 'residential', confidence: 0.7 };
-  if (includesAny(haystack, CORPORATE_PROXY_KEYWORDS)) return { networkType: 'corporate', confidence: 0.5 };
-  return { networkType: 'unknown', confidence: 0.3 };
-}
-
 function toNullableString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
-function buildNetworkPayload(request: Request): NetworkPayload {
+function buildNetworkPayload(request: Request) {
   const cf = request.cf ?? {};
   const asn = typeof cf.asn === 'number' ? cf.asn : null;
   const org = toNullableString(cf.asOrganization);
   const country = toNullableString(cf.country);
   const region = toNullableString(cf.region);
   const city = toNullableString(cf.city);
-  const { networkType, confidence } = classifyNetwork(org, asn);
-  return { asn, org, country, region, city, networkType, confidence };
+  const classification = classifyNetwork({ asn, org, country });
+  const privacyRelay = classifyPrivacyRelay({ asn, org, country }, { networkType: classification.networkType });
+  return {
+    network: { asn, org, country, region, city },
+    classification,
+    privacyRelay
+  };
 }
 
 function canonical(params: { nonce: string; ts: string; path: string; host: string; method: string; variant: string }) {
@@ -89,7 +66,7 @@ export default {
         nonce: typeof nonce === 'string' ? nonce : null,
         ts,
         edgecheck: {
-          network,
+          ...network,
           diag: {
             variant,
             method: request.method.toUpperCase()

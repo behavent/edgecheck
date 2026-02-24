@@ -2,17 +2,17 @@
 
 EdgeCheck uses browser-safe heuristic probes and reports conservative indicators.
 
-## Network Context
+## Network context + file-based ASN classifier
 
 When provided by the configured `diagEndpoint`, EdgeCheck can surface optional network context metadata:
 
 - ASN
 - organization
 - coarse location metadata (`country`, optional `region`/`city`)
-- inferred network type (`residential`, `mobile`, `hosting`, `corporate`, `unknown`)
-- confidence and sources
+- classifier output (`networkType`, confidence, reason codes)
 
-Open-source EdgeCheck **does not require** these fields. The reference Cloudflare Worker can optionally provide ASN/org/location fields from `request.cf` edge metadata.
+The default implementation uses a **file-based**, versioned ASN/org keyword classifier (`packages/asn-classifier/data/*.json`).
+No third-party IP intelligence API is required.
 
 This context is informational and heuristic, and should not be used as definitive attribution.
 
@@ -23,7 +23,7 @@ This context is informational and heuristic, and should not be used as definitiv
 
 Deep probes are still browser-safe and heuristic.
 
-## Traffic Mediation Check (Dual-Path)
+## Traffic mediation check (dual-path)
 
 EdgeCheck includes a `dualPathIntegrity` probe in `transport-integrity` that compares multiple request variants against the same EdgeCheck-controlled diag endpoint.
 
@@ -33,21 +33,26 @@ EdgeCheck includes a `dualPathIntegrity` probe in `transport-integrity` that com
 
 When configured with diag signing keys, each response signature is verified against a canonical string that includes `method` and `variant`.
 
-Findings use conservative language:
+## Hybrid aggregation (deterministic)
 
-- **High:** mixed signed JSON vs HTML/redirect behaviors across variants, or variant signature verification failure.
-- **Medium:** baseline success with variant-specific blocks/timeouts, or expected diag header missing on some variants.
-- **Low:** significant latency divergence only.
+EdgeCheck computes two high-level indicators:
 
-This can indicate **policy-based interception / traffic mediation likely**. It does **not** claim confirmed TLS MITM.
+- `managedNetworkLikely`
+- `privacyRelayLikely`
 
-## Privacy relay likely indicator
+Signals are combined deterministically from:
 
-EdgeCheck reports `privacyRelayLikely` as a conservative indicator (never “VPN detected”).
+1. diag classifier output (`networkType`, reason codes)
+2. proxy header heuristics
+3. dual-path policy mediation outcome
+4. DNS NXDOMAIN tampering signal (supports tampering risk; does not imply corporate ownership)
+5. optional WebRTC mismatch signal (deep mode)
 
-Signal priority:
-1. authoritative optional diag `edgecheck.privacyRelay` payload
-2. heuristic fallback signals:
-   - hosting/datacenter network type
-   - proxy header markers
-   - WebRTC supporting signal (DEEP + WebRTC allowed)
+Language is intentionally conservative: these are *likely* indicators, not definitive claims.
+
+## Debug transparency mode
+
+`debug.includeMatchedRuleIds` controls whether classifier `matchedRuleIds` are included in report output.
+
+- default: `false` (omit rule IDs)
+- debug: `true` (include IDs for troubleshooting)

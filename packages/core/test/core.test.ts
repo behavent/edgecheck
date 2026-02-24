@@ -29,8 +29,9 @@ describe('runEdgeCheck', () => {
         text: async () => JSON.stringify({
           ok: true,
           edgecheck: {
-            network: { asn: 64500, org: 'Example ISP', country: 'US', region: 'CA', city: 'Los Angeles', networkType: 'hosting', confidence: 0.9 },
-            privacyRelay: { level: 'medium', confidence: 0.8, reasonCodes: ['diag_signal'] }
+            network: { asn: 64500, org: 'Example ISP', country: 'US', region: 'CA', city: 'Los Angeles' },
+            classification: { networkType: 'hosting', confidence: 0.9, reasonCodes: ['ASN_HOSTING_PROVIDER'], matchedRuleIds: ['CF'] },
+            privacyRelay: { level: 'medium', confidence: 0.8, reasonCodes: ['diag_signal'], matchedRuleIds: ['MULLVAD'] }
           }
         })
       };
@@ -46,9 +47,11 @@ describe('runEdgeCheck', () => {
       city: 'Los Angeles',
       networkType: 'hosting',
       confidence: 0.9,
+      reasonCodes: ['ASN_HOSTING_PROVIDER'],
       sources: ['diagEndpoint']
     });
     expect(report.indicators?.privacyRelayLikely?.level).toBe('medium');
+    expect(report.indicators?.managedNetworkLikely?.level).toBe('low');
     vi.unstubAllGlobals();
   });
 
@@ -143,6 +146,42 @@ describe('runEdgeCheck', () => {
     expect(contextKeys).not.toContain('connectingIp');
     expect(JSON.stringify(report)).not.toContain('203.0.113.24');
 
+    vi.unstubAllGlobals();
+  });
+
+
+  it('omits matchedRuleIds unless debug enabled', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        redirected: false,
+        url: 'https://diag.example/v1/ping',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({
+          ok: true,
+          edgecheck: {
+            network: { asn: 64500, org: 'Example ISP', country: 'US' },
+            classification: { networkType: 'hosting', confidence: 0.9, reasonCodes: ['ASN_HOSTING_PROVIDER'], matchedRuleIds: ['CF'] },
+            privacyRelay: { level: 'medium', confidence: 0.8, reasonCodes: ['diag_signal'], matchedRuleIds: ['MULLVAD'] }
+          }
+        })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const normal = await runEdgeCheck({ canaryDomain: 'canary.example', diagEndpoint: 'https://diag.example/v1/ping' });
+    expect(normal.networkContext?.matchedRuleIds).toBeUndefined();
+    expect(normal.indicators?.privacyRelayLikely?.matchedRuleIds).toBeUndefined();
+
+    const debug = await runEdgeCheck({
+      canaryDomain: 'canary.example',
+      diagEndpoint: 'https://diag.example/v1/ping',
+      debug: { includeMatchedRuleIds: true }
+    });
+    expect(debug.networkContext?.matchedRuleIds).toEqual(['CF']);
+    expect(debug.indicators?.privacyRelayLikely?.matchedRuleIds).toEqual(['MULLVAD']);
     vi.unstubAllGlobals();
   });
 

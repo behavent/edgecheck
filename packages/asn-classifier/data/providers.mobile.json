@@ -1,0 +1,16 @@
+[
+  {
+    "id": "TMOBILE",
+    "match": { "orgContains": ["t-mobile", "tmobile"], "priority": 80 },
+    "networkType": "mobile",
+    "confidence": 0.76,
+    "reasonCodes": ["ASN_MOBILE_CARRIER"]
+  },
+  {
+    "id": "VODAFONE",
+    "match": { "orgContains": ["vodafone"], "priority": 78 },
+    "networkType": "mobile",
+    "confidence": 0.74,
+    "reasonCodes": ["ASN_MOBILE_CARRIER"]
+  }
+]

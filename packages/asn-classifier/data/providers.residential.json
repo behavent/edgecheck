@@ -1,0 +1,16 @@
+[
+  {
+    "id": "COMCAST",
+    "match": { "orgContains": ["comcast", "xfinity"], "priority": 80 },
+    "networkType": "residential",
+    "confidence": 0.75,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
+    "id": "TELSTRA",
+    "match": { "orgContains": ["telstra"], "priority": 75 },
+    "networkType": "residential",
+    "confidence": 0.7,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  }
+]

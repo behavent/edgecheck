@@ -1,5 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { createPrivateKey, sign as signRaw } from 'node:crypto';
+import { classifyNetwork, classifyPrivacyRelay } from '@edgecheck/asn-classifier';
 
 const secHeaders = {
   'X-Content-Type-Options': 'nosniff',
@@ -16,6 +17,16 @@ function sign(canonicalValue: string): string | undefined {
   if (!keyB64) return undefined;
   const key = createPrivateKey({ key: Buffer.from(keyB64, 'base64'), format: 'der', type: 'pkcs8' });
   return signRaw(null, Buffer.from(canonicalValue), key).toString('base64');
+}
+
+function toNullable(value: string | undefined): string | null {
+  return value && value.trim() ? value : null;
+}
+
+function toAsn(value: string | undefined): number | null {
+  if (!value) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> => {
@@ -38,6 +49,15 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     const variant = (event.queryStringParameters?.variant ?? body?.t ?? 'a').toString().toLowerCase();
     const method = event.requestContext.http.method.toUpperCase();
     const ts = new Date().toISOString();
+
+    const asn = toAsn(event.headers['x-edgecheck-asn']);
+    const org = toNullable(event.headers['x-edgecheck-org']);
+    const country = toNullable(event.headers['cloudfront-viewer-country'] ?? event.headers['x-edgecheck-country']);
+    const region = toNullable(event.headers['x-edgecheck-region']);
+    const city = toNullable(event.headers['x-edgecheck-city']);
+    const classification = classifyNetwork({ asn, org, country });
+    const privacyRelay = classifyPrivacyRelay({ asn, org, country }, { networkType: classification.networkType });
+
     const diag: Record<string, unknown> = { variant, method };
     if (typeof nonce === 'string') {
       const sig = sign(canonical({
@@ -53,7 +73,17 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     return {
       statusCode: 200,
       headers: { ...headers, 'Content-Type': 'application/json', 'X-EdgeCheck-Diag': 'v1', 'X-EdgeCheck-Variant': variant },
-      body: JSON.stringify({ ok: true, nonce, ts, edgecheck: { diag } })
+      body: JSON.stringify({
+        ok: true,
+        nonce,
+        ts,
+        edgecheck: {
+          network: { asn, org, country, region, city },
+          classification,
+          privacyRelay,
+          diag
+        }
+      })
     };
   }
   return { statusCode: 404, headers, body: 'not found' };
