@@ -649,7 +649,7 @@ export function computeReportScores(params: {
   let privacyContext = 0;
   const privacyContextReasons: Array<{ code: string; contribution: number }> = [];
   if (params.diagPrivacyRelay?.level) {
-    privacyContext = mapLikelyLevelToScore(params.diagPrivacyRelay.level, (params.diagPrivacyRelay.confidence ?? contextConfidence) || 1);
+    privacyContext = mapLikelyLevelToScore(params.diagPrivacyRelay.level, params.diagPrivacyRelay.confidence ?? contextConfidence);
     privacyContextReasons.push({ code: 'PRIVACY_RELAY_DIAG_SIGNAL', contribution: privacyContext });
   } else if (networkType === 'hosting') {
     privacyContext = 0.4 * contextConfidence;
@@ -664,7 +664,7 @@ export function computeReportScores(params: {
 
   const integrityScore = clamp01((0.3 * dnsIntegrity) + (0.4 * transportIntegrity) + (0.2 * contextManaged) + (0.1 * egressCapped));
 
-  const dualPathMediation = verifiedJson && portalVariant ? 0.8 : (baselineOk && blockedVariant ? 0.6 : (variants.length >= 2 ? 0.2 : 0));
+  const dualPathMediation = verifiedJson && portalVariant ? 0.8 : baselineOk && blockedVariant ? 0.6 : 0;
   const proxyHeaderHints = params.proxyMarkers.length ? Math.min(1, 0.5 + params.proxyMarkers.length * 0.1) : 0;
   const managedScore = clamp01((0.45 * contextManaged) + (0.35 * dualPathMediation) + (0.15 * proxyHeaderHints) + (0.05 * egressCapped));
 
