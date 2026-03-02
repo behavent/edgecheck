@@ -1,5 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": {"outDir": "dist", "rootDir": "src", "types": ["node", "aws-lambda"]},
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "types": ["node", "aws-lambda"],
+    "baseUrl": ".",
+    "paths": { "@edgecheck/asn-classifier": ["../../packages/asn-classifier"] }
+  },
   "include": ["src/**/*.ts"]
 }

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "echo worker-no-build",
+    "deploy": "pnpm -w run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "echo no-tests"
