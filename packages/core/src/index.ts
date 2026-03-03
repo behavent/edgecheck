@@ -25,7 +25,7 @@ import { aggregateConfidence, aggregateRecommendedActions, aggregateSeverity } f
 export * from '@edgecheck/types';
 
 const DEFAULT_RESOLVERS: ResolverId[] = ['cloudflare', 'google'];
-const DEFAULT_CONNECTIVITY_URLS = ['https://diag.behavent.io/v1/ping'];
+const DEFAULT_CONNECTIVITY_URLS = ['https://diag.example.com/v1/ping'];
 const DEFAULT_STUN_URLS = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
 
 export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckReport> {
@@ -276,13 +276,6 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     diagSigningRequired: config.diagSigning?.enabled ?? false
   });
 
-  const level = toSeverityFromRisk(maxRiskLevel(scores.integrity.level, scores.managed.level));
-  const confidence = aggregateConfidence(findings);
-  const recommendedActions = aggregateRecommendedActions(findings);
-  const summary = findings.length
-    ? `${findings.length} finding(s) detected with overall ${level} risk.`
-    : 'No direct anomalies detected by configured probes.';
-
   const probes = {
     dns: { state: 'ok', details: { records: dnsRecords } },
     nxDomainHijack: { state: nx.suspiciousResolvers.length ? 'warning' : 'ok', details: { suspiciousResolvers: nx.suspiciousResolvers, testDomain: randomName } },
@@ -295,6 +288,27 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     dualPathIntegrity,
     quic
   };
+
+  // Confidence:
+  // - If we have findings, use their weighted confidence.
+  // - If we don't, derive a higher baseline from how many probes actually ran successfully.
+  const level = toSeverityFromRisk(maxRiskLevel(scores.integrity.level, scores.managed.level));
+  let confidence = aggregateConfidence(findings);
+  if (!findings.length) {
+    const totalProbeCount = Object.keys(probes).length || 1;
+    const ranProbeCount = Object.values(probes).filter((p: any) => p.state !== 'skipped').length;
+    const coverage = ranProbeCount / totalProbeCount; // 0.0 – 1.0
+
+    const minClean = 0.6; // clean-network baseline lower bound
+    const maxClean = 0.9; // upper bound when all probes ran
+    const coverageBased = minClean + coverage * (maxClean - minClean);
+
+    confidence = Number(Math.max(0.2, Math.min(0.99, coverageBased)).toFixed(2));
+  }
+  const recommendedActions = aggregateRecommendedActions(findings);
+  const summary = findings.length
+    ? `${findings.length} finding(s) detected with overall ${level} risk.`
+    : 'No direct anomalies detected by configured probes.';
 
   const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
     probeId,
@@ -331,6 +345,10 @@ function toUserFriendlyReport(params: {
 }): UserFriendlyReport {
   const groups: FriendlyGroup[] = [];
 
+  const proxyHeadersDetected = params.probes.proxyHeuristics.state !== 'ok' && params.probes.proxyHeuristics.state !== 'skipped';
+  const privacyRelayLikely = (params.indicators?.privacyRelayLikely?.level ?? 'none') !== 'none';
+  const vpnOrProxySuspected = proxyHeadersDetected || privacyRelayLikely;
+
   // 1. DNS Security
   const dnsState = params.probes.dns.state === 'ok' && params.probes.nxDomainHijack.state === 'ok' && params.probes.canaries.state !== 'warning' ? 'pass' : 'warn';
   groups.push({
@@ -351,14 +369,23 @@ function toUserFriendlyReport(params: {
       : 'We detected signs that your connection might be filtered, intercepted, or redirected (e.g., by a login page or corporate proxy).'
   });
 
-  // 3. Network Privacy
-  const privacyState = params.probes.proxyHeuristics.state === 'ok' && !params.indicators?.webrtcEgressMismatch?.detected ? 'pass' : 'warn';
+  // 3. Network Privacy (includes VPN/proxy/relay from proxy headers, WebRTC leak, or diag/ASN privacy-relay signal)
+  const privacyState =
+    params.probes.proxyHeuristics.state === 'ok' &&
+    !params.indicators?.webrtcEgressMismatch?.detected &&
+    !vpnOrProxySuspected
+      ? 'pass'
+      : 'warn';
+  const privacyDescription =
+    privacyState === 'pass'
+      ? 'No obvious traces of proxies or IP address leaks were found.'
+      : vpnOrProxySuspected
+        ? 'Your connection appears to use a VPN, proxy, or privacy relay (e.g. from your network or ASN such as Cloudflare WARP).'
+        : 'We found traces of intermediary network equipment or small privacy leaks that might reveal your approximate location.';
   groups.push({
     name: 'Network Privacy',
     status: privacyState,
-    description: privacyState === 'pass'
-      ? 'No obvious traces of proxies or IP address leaks were found.'
-      : 'We found traces of intermediary network equipment or small privacy leaks that might reveal your approximate location.'
+    description: privacyDescription
   });
 
   // 4. Advanced Network Checks
@@ -376,7 +403,7 @@ function toUserFriendlyReport(params: {
   else if (params.level === 'medium') summary = 'Some network anomalies were found. This is common on corporate or public Wi-Fi but may impact privacy.';
   else if (params.level === 'low') summary = 'Minor network inconsistencies were detected, though your connection is likely safe for general use.';
 
-  return { summary, groups };
+  return { summary, groups, vpnOrProxySuspected };
 }
 
 export function classifyDualPathIntegrity(variants: DualPathVariantOutcome[]): Finding[] {

@@ -13,9 +13,9 @@ const envDualPathVariants = (process.env.NEXT_PUBLIC_EDGECHK_DUALPATH_VARIANTS |
   .filter(Boolean);
 
 const baseConfig: EdgeCheckConfig = {
-  canaryDomain: process.env.NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN || 'canary.behavent.io',
-  diagEndpoint: process.env.NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT || 'https://diag.behavent.io/v1/ping',
-  connectivityUrls: (process.env.NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS || 'https://diag.behavent.io/v1/ping')
+  canaryDomain: process.env.NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN || 'canary.example.com',
+  diagEndpoint: process.env.NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT || 'https://diag.example.com/v1/ping',
+  connectivityUrls: (process.env.NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS || 'https://diag.example.com/v1/ping')
     .split(',')
     .map((v) => v.trim())
     .filter(Boolean)
@@ -241,6 +241,14 @@ export default function Home() {
             <h2 style={{ fontSize: '32px', margin: '24px 0 16px' }}>{report.friendly?.summary ?? report.summary}</h2>
             <p style={{ opacity: 0.8, fontSize: '18px' }}>
               Analysis confidence: <strong>{Math.round((report.confidence ?? 0) * 100)}%</strong>
+            </p>
+            <p style={{ opacity: 0.85, fontSize: '16px', marginTop: '8px' }}>
+              VPN or proxy suspected:{' '}
+              <strong>
+                {report.friendly?.vpnOrProxySuspected
+                  ? report.friendly?.vpnOrProxyVariant ?? 'Yes'
+                  : 'No'}
+              </strong>
             </p>
           </section>
 

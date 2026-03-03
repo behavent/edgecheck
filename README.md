@@ -29,9 +29,9 @@ pnpm install
 import { runEdgeCheck } from '@edgecheck/core';
 
 const report = await runEdgeCheck({
-  canaryDomain: 'canary.behavent.io',
-  diagEndpoint: 'https://diag.behavent.io/v1/ping',
-  connectivityUrls: ['https://diag.behavent.io/v1/ping'],
+  canaryDomain: 'canary.example.com',
+  diagEndpoint: 'https://diag.example.com/v1/ping',
+  connectivityUrls: ['https://diag.example.com/v1/ping'],
   policy: {
     mode: 'safe',
     allowWebrtc: false,
@@ -84,7 +84,7 @@ Environment variables:
 - `NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN`
 - `NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT`
 - `NEXT_PUBLIC_EDGECHK_CONNECTIVITY_URLS` (comma-separated)
-- `NEXT_PUBLIC_EDGECHK_EXPECTED_CANARIES` (optional; canary **CNAME** expectations, format: `a.canary.behavent.io=target1.behavent.io;b.canary.behavent.io=target2.behavent.io`)
+- `NEXT_PUBLIC_EDGECHK_EXPECTED_CANARIES` (optional; canary **CNAME** expectations, format: `a.canary.example.com=target1.example.com;b.canary.example.com=target2.example.com`)
 - `NEXT_PUBLIC_EDGECHK_MODE` (`safe` or `deep`)
 - `NEXT_PUBLIC_EDGECHK_ALLOW_WEBRTC` (`true` or `false`)
 - `NEXT_PUBLIC_EDGECHK_ALLOW_THIRD_PARTY` (`true` or `false`)

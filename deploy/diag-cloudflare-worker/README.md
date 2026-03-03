@@ -26,12 +26,12 @@ Minimal Worker that responds to EdgeCheck’s diag probe: GET `/v1/ping` returns
 
    You’ll get a URL like `https://edgecheck-diag.<your-subdomain>.workers.dev`. Use `https://<that-host>/v1/ping` as `diagEndpoint` in EdgeCheck.
 
-## Custom domain (e.g. diag.behavent.io)
+## Custom domain (e.g. diag.example.com)
 
 1. In **Cloudflare Dashboard** → **Workers & Pages** → open **edgecheck-diag** → **Settings** → **Domains & Routes**.
-2. **Add** a route: e.g. `diag.behavent.io/*` and assign the worker.
-3. Ensure the zone for `behavent.io` is on Cloudflare so the route is valid.
-4. Use `https://diag.behavent.io/v1/ping` as `diagEndpoint`.
+2. **Add** a route: e.g. `diag.example.com/*` and assign the worker.
+3. Ensure the zone for your chosen domain is on Cloudflare so the route is valid.
+4. Use `https://diag.example.com/v1/ping` as `diagEndpoint`.
 
 ## Endpoints
 
@@ -46,8 +46,8 @@ Query params `nonce` and `cb` from the client are accepted; `nonce` is echoed in
 
 ```ts
 await runEdgeCheck({
-  canaryDomain: 'canary.behavent.io',
-  diagEndpoint: 'https://diag.behavent.io/v1/ping'  // or your workers.dev URL
+  canaryDomain: 'canary.example.com',
+  diagEndpoint: 'https://diag.example.com/v1/ping'  // or your workers.dev URL
 });
 ```
 

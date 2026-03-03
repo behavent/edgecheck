@@ -235,8 +235,8 @@ describe('runEdgeCheck', () => {
   it('supports optional integration test against real diag', async () => {
     if (process.env.EDGECHK_INTEGRATION !== '1') return;
     const report = await runEdgeCheck({
-      canaryDomain: 'canary.behavent.io',
-      diagEndpoint: 'https://diag.behavent.io/v1/ping',
+      canaryDomain: 'canary.example.com',
+      diagEndpoint: 'https://diag.example.com/v1/ping',
       runs: { diagPing: 1 }
     });
     expect(report.probes.captivePortal.details.headerMarkers).toBeDefined();

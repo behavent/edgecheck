@@ -175,6 +175,10 @@ export interface FriendlyGroup {
 export interface UserFriendlyReport {
   summary: string;
   groups: FriendlyGroup[];
+  /** True when proxy headers and/or diag privacy-relay (e.g. VPN) signals indicate VPN or proxy use. */
+  vpnOrProxySuspected?: boolean;
+  /** Optional human-friendly variant name when known (e.g. "Cloudflare WARP"). */
+  vpnOrProxyVariant?: string;
 }
 
 export interface PolicyApplied {

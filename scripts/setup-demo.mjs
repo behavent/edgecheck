@@ -5,8 +5,8 @@ import { existsSync, writeFileSync } from 'node:fs';
 const target = new URL('../examples/nextjs/.env.local', import.meta.url);
 const rl = createInterface({ input, output });
 
-const canaryDomain = (await rl.question('Canary domain [canary.behavent.io]: ')).trim() || 'canary.behavent.io';
-const diagEndpoint = (await rl.question('Diag endpoint [https://diag.behavent.io/v1/ping]: ')).trim() || 'https://diag.behavent.io/v1/ping';
+const canaryDomain = (await rl.question('Canary domain [canary.example.com]: ')).trim() || 'canary.example.com';
+const diagEndpoint = (await rl.question('Diag endpoint [https://diag.example.com/v1/ping]: ')).trim() || 'https://diag.example.com/v1/ping';
 const connectivityUrls = (await rl.question('Connectivity URLs (comma-separated, optional): ')).trim();
 const mode = ((await rl.question('Default mode safe|deep [safe]: ')).trim() || 'safe').toLowerCase() === 'deep' ? 'deep' : 'safe';
 const allowWebrtc = ((await rl.question('Allow WebRTC by default? true|false [false]: ')).trim() || 'false').toLowerCase() === 'true';
