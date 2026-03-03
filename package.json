@@ -8,9 +8,13 @@
     "build": "pnpm --filter './packages/*' --filter './examples/*' build && pnpm --filter './deploy/*' build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm run build && pnpm -r lint",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release-packages": "changeset publish"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.27.9",
     "@types/node": "^22.10.1",
     "typescript": "^5.6.3",
     "vitest": "^2.1.5"
