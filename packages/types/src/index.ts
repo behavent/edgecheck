@@ -110,6 +110,8 @@ export interface NetworkContext {
   reasonCodes?: string[];
   matchedRuleIds?: string[];
   sources?: string[];
+  tlsVersion?: string;
+  tlsCipher?: string;
 }
 
 export interface NetworkClassification {
@@ -137,6 +139,8 @@ export interface CaptivePortalEvidence {
     reasonCodes?: string[];
     matchedRuleIds?: string[];
   };
+  /** Security service signals detected via request headers at the diag endpoint. */
+  detectedSecurityServices?: Array<{ header: string; service: string }>;
 }
 
 export interface ProbeStatus<T = Record<string, unknown>> {
@@ -160,6 +164,17 @@ export interface ProbeSummaryItem {
 export interface SkippedProbe {
   probeId: string;
   reason: string;
+}
+
+export interface FriendlyGroup {
+  name: string;
+  status: 'pass' | 'warn' | 'fail';
+  description: string;
+}
+
+export interface UserFriendlyReport {
+  summary: string;
+  groups: FriendlyGroup[];
 }
 
 export interface PolicyApplied {
@@ -194,6 +209,27 @@ export interface EdgeCheckReport {
       confidence: number;
       details?: { diagHint?: string; webrtcHint?: string };
     };
+    mDNSIsolationDetected?: {
+      detected: boolean;
+      confidence: number;
+    };
+    quicDowngradeDetected?: {
+      detected: boolean;
+      confidence: number;
+    };
+    /** Set when NXDOMAIN responses are redirected to a known security service IP (e.g. Cisco Umbrella, Zscaler). */
+    dnsInterceptionDetected?: {
+      detected: boolean;
+      service?: string;
+      confidence: number;
+      reasonCode?: string;
+    };
+    /** Populated when request headers reveal the name of a specific proxy/security service at the diag endpoint. */
+    detectedSecurityServices?: Array<{
+      header: string;
+      service: string;
+      confidence: number;
+    }>;
   };
   scores: {
     integrity: ScoreBreakdown;
@@ -214,9 +250,11 @@ export interface EdgeCheckReport {
     connectivity: ProbeStatus<{ checks: ConnectivityResult[] }>;
     proxyHeuristics: ProbeStatus<{ markers: string[] }>;
     stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }>;
-    webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>;
+    webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hostCandidateCount: number; hint?: string }>;
     dualPathIntegrity: ProbeStatus<{ variants: DualPathVariantOutcome[] }>;
+    quic: ProbeStatus<{ nextHopProtocol: string; isH3: boolean }>;
   };
+  friendly?: UserFriendlyReport;
 }
 
 export interface DualPathVariantOutcome {

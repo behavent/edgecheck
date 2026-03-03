@@ -5,6 +5,21 @@ export interface Env {
   DIAG_SIGNING_PRIVATE_KEY_B64?: string;
 }
 
+// Headers injected by known security services / proxies.
+// The Cloudflare Worker sees these from the incoming request.
+const SECURITY_HEADER_MAP: Record<string, string> = {
+  'cf-warp-tag': 'Cloudflare WARP',
+  'x-zscaler-via': 'Zscaler',
+  'x-netskope-via': 'Netskope',
+  'cupi': 'Cisco Umbrella',
+  'x-bluecoat-via': 'Symantec/Broadcom Proxy',
+  'x-gpcs': 'Palo Alto GlobalProtect',
+  'x-pan-flow': 'Palo Alto GlobalProtect',
+  'via': 'Generic Proxy',
+  'x-forwarded-for': 'Generic Proxy',
+  'x-cache': 'CDN/Proxy Cache',
+};
+
 const corsHeaders = (origin: string | null, env: Env) => {
   const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((v) => v.trim()).filter(Boolean);
   const allowOrigin = origin && allowed.includes(origin) ? origin : 'null';
@@ -20,6 +35,16 @@ function toNullableString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
+function detectSecurityHeaders(request: Request): Array<{ header: string; service: string }> {
+  const detected: Array<{ header: string; service: string }> = [];
+  for (const [header, service] of Object.entries(SECURITY_HEADER_MAP)) {
+    if (request.headers.has(header)) {
+      detected.push({ header, service });
+    }
+  }
+  return detected;
+}
+
 function buildNetworkPayload(request: Request) {
   const cf = request.cf ?? {};
   const asn = typeof cf.asn === 'number' ? cf.asn : null;
@@ -27,12 +52,18 @@ function buildNetworkPayload(request: Request) {
   const country = toNullableString(cf.country);
   const region = toNullableString(cf.region);
   const city = toNullableString(cf.city);
+  const tlsVersion = toNullableString(cf.tlsVersion);
+  const tlsCipher = toNullableString(cf.tlsCipher);
+
   const classification = classifyNetwork({ asn, org, country });
   const privacyRelay = classifyPrivacyRelay({ asn, org, country }, { networkType: classification.networkType });
+  const detectedHeaders = detectSecurityHeaders(request);
+
   return {
-    network: { asn, org, country, region, city },
+    network: { asn, org, country, region, city, tlsVersion, tlsCipher },
     classification,
-    privacyRelay
+    privacyRelay,
+    ...(detectedHeaders.length > 0 ? { detectedHeaders } : {})
   };
 }
 
@@ -56,7 +87,7 @@ export default {
 
     if (url.pathname === '/healthz') return new Response('ok', { status: 200, headers: corsHeaders(origin, env) });
     if (url.pathname === '/v1/ping' && (request.method === 'GET' || request.method === 'POST')) {
-      const body = request.method === 'POST' ? await request.clone().json().catch(() => ({})) : {};
+      const body: any = request.method === 'POST' ? await request.clone().json().catch(() => ({})) : {};
       const nonce = typeof url.searchParams.get('nonce') === 'string' ? url.searchParams.get('nonce') : body?.nonce;
       const variant = (url.searchParams.get('variant') ?? body?.t ?? 'a').toString().toLowerCase();
       const ts = new Date().toISOString();

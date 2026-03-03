@@ -40,6 +40,14 @@
     "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
   },
   {
+    "id": "SUPERLOOP_RES",
+    "priority": 65,
+    "match": { "countryIn": ["AU"], "orgContains": ["superloop"] },
+    "networkType": "residential",
+    "confidence": 0.65,
+    "reasonCodes": ["ASN_RESIDENTIAL_ISP"]
+  },
+  {
     "id": "NBN_CO_CONTEXT",
     "priority": 40,
     "match": { "countryIn": ["AU"], "orgContains": ["nbn"] },

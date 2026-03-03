@@ -12,7 +12,10 @@ import type {
   ProbeSummaryItem,
   ProbeTiming,
   ResolverId,
-  SkippedProbe
+  SkippedProbe,
+  SeverityLevel,
+  UserFriendlyReport,
+  FriendlyGroup
 } from '@edgecheck/types';
 import { runDohQuery } from '@edgecheck/doh';
 import { detectNxDomainHijack, evaluateCanaryExpectations } from '@edgecheck/dns-anomaly';
@@ -87,8 +90,11 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
   let stability: ProbeStatus<{ samplesMs: number[]; jitterMs: number; varianceMs: number; averageMs: number }> = {
     state: 'skipped', details: { samplesMs: [], jitterMs: 0, varianceMs: 0, averageMs: 0 }
   };
-  let webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hint?: string }> = {
-    state: 'skipped', details: { srflxCandidateCount: 0 }
+  let webrtcEgress: ProbeStatus<{ srflxCandidateCount: number; hostCandidateCount: number; hint?: string }> = {
+    state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 }
+  };
+  let quic: ProbeStatus<{ nextHopProtocol: string; isH3: boolean }> = {
+    state: 'skipped', details: { nextHopProtocol: 'unknown', isH3: false }
   };
   let dualPathIntegrity: ProbeStatus<{ variants: DualPathVariantOutcome[] }> = { state: 'skipped', details: { variants: [] } };
   let dualPathPolicyMediationLikely = false;
@@ -106,6 +112,14 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     findings.push(...portalFindings);
     captivePortal = { state: portalFindings.length ? 'warning' : 'ok', details: evidence };
     timings.push({ probe: 'captive-portal', durationMs: performance.now() - tp });
+
+    const tq = performance.now();
+    const performanceEntries = performance.getEntriesByName(config.diagEndpoint) as PerformanceResourceTiming[];
+    const lastFetch = performanceEntries.at(-1);
+    const nextHopProtocol = lastFetch?.nextHopProtocol ?? 'unknown';
+    const isH3 = nextHopProtocol.includes('h3') || nextHopProtocol.includes('quic');
+    quic = { state: isH3 ? 'ok' : 'warning', details: { nextHopProtocol, isH3 } };
+    timings.push({ probe: 'quic', durationMs: performance.now() - tq });
 
     const pr = analyzeProxyHeaders(evidence.headerMarkers);
     if (pr.finding) findings.push(pr.finding);
@@ -207,16 +221,16 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     if (mode !== 'deep') {
       const reason = 'safe mode disables WebRTC egress probe';
       skipped.push({ probeId: 'webrtcEgress', reason });
-      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } };
     } else if (!allowWebrtc) {
       const reason = 'WebRTC probe disabled by policy';
       skipped.push({ probeId: 'webrtcEgress', reason });
-      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } };
     } else if (corporateManaged) {
       const reason = 'corporate network gating disabled WebRTC egress probe';
       skipped.push({ probeId: 'webrtcEgress', reason });
       policyApplied.gatedProbes.push({ probeId: 'webrtcEgress', reason });
-      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0 } };
+      webrtcEgress = { state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } };
     } else {
       const tw = performance.now();
       const result = await runWebrtcProbe(config.webrtc?.stunUrls ?? DEFAULT_STUN_URLS, config.webrtc?.timeoutMs ?? 3000);
@@ -230,11 +244,15 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
       diagPrivacyRelay: evidence.diagPrivacyRelay,
       proxyMarkers: proxy.details.markers,
       webrtcHint: webrtcEgress.details.hint,
-      mode,
-      allowWebrtc,
       dualPathPolicyMediationLikely,
       nxDomainHijackDetected: nx.suspiciousResolvers.length > 0,
-      includeMatchedRuleIds: config.debug?.includeMatchedRuleIds ?? false
+      includeMatchedRuleIds: config.debug?.includeMatchedRuleIds ?? false,
+      quicProbe: quic.details,
+      webrtcProbe: webrtcEgress.details,
+      mode,
+      allowWebrtc,
+      detectedSecurityServices: evidence.detectedSecurityServices,
+      nxDomainRedirectIp: nxResults.find(r => r.ips && r.ips.length > 0)?.ips[0]
     });
   } else {
     ['captivePortal', 'proxyHeuristics', 'connectivity', 'stability', 'webrtcEgress', 'dualPathIntegrity'].forEach((probeId) =>
@@ -272,9 +290,10 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     captivePortal,
     connectivity,
     proxyHeuristics: proxy,
-    stability,
+    stability: stability,
     webrtcEgress,
-    dualPathIntegrity
+    dualPathIntegrity,
+    quic
   };
 
   const probeSummary: ProbeSummaryItem[] = Object.entries(probes).map(([probeId, probe]) => ({
@@ -298,8 +317,66 @@ export async function runEdgeCheck(config: EdgeCheckConfig): Promise<EdgeCheckRe
     limitations,
     recommendedActions,
     timings,
-    probes: probes as EdgeCheckReport['probes']
+    probes: probes as EdgeCheckReport['probes'],
+    friendly: toUserFriendlyReport({ level, summary, probes: probes as EdgeCheckReport['probes'], indicators, scores })
   };
+}
+
+function toUserFriendlyReport(params: {
+  level: SeverityLevel;
+  summary: string;
+  probes: EdgeCheckReport['probes'];
+  indicators?: EdgeCheckReport['indicators'];
+  scores?: EdgeCheckReport['scores'];
+}): UserFriendlyReport {
+  const groups: FriendlyGroup[] = [];
+
+  // 1. DNS Security
+  const dnsState = params.probes.dns.state === 'ok' && params.probes.nxDomainHijack.state === 'ok' && params.probes.canaries.state !== 'warning' ? 'pass' : 'warn';
+  groups.push({
+    name: 'DNS Security',
+    status: dnsState,
+    description: dnsState === 'pass'
+      ? 'Your network is using reliable address lookups (DNS) and showing no signs of redirection tampering.'
+      : 'Potential issues detected in how your network looks up addresses. This can sometimes lead to being sent to the wrong website.'
+  });
+
+  // 2. Connection Integrity
+  const integrityState = params.probes.captivePortal.state === 'ok' && params.probes.dualPathIntegrity.state === 'ok' ? 'pass' : params.probes.dualPathIntegrity.state === 'error' ? 'fail' : 'warn';
+  groups.push({
+    name: 'Connection Integrity',
+    status: integrityState,
+    description: integrityState === 'pass'
+      ? 'Your connection appears direct and untampered.'
+      : 'We detected signs that your connection might be filtered, intercepted, or redirected (e.g., by a login page or corporate proxy).'
+  });
+
+  // 3. Network Privacy
+  const privacyState = params.probes.proxyHeuristics.state === 'ok' && !params.indicators?.webrtcEgressMismatch?.detected ? 'pass' : 'warn';
+  groups.push({
+    name: 'Network Privacy',
+    status: privacyState,
+    description: privacyState === 'pass'
+      ? 'No obvious traces of proxies or IP address leaks were found.'
+      : 'We found traces of intermediary network equipment or small privacy leaks that might reveal your approximate location.'
+  });
+
+  // 4. Advanced Network Checks
+  const advancedState = params.probes.quic.state === 'ok' && (params.indicators?.quicDowngradeDetected?.detected === false) ? 'pass' : 'warn';
+  groups.push({
+    name: 'Advanced Network Checks',
+    status: advancedState,
+    description: advancedState === 'pass'
+      ? 'Advanced protocols (like HTTP/3) are working correctly, indicating a modern and unrestricted network.'
+      : 'Advanced connection methods are being blocked or limited, which is common on highly managed corporate networks.'
+  });
+
+  let summary = 'Your network appears to be healthy and secure.';
+  if (params.level === 'high') summary = 'Critical security issues or significant network tampering were detected. Caution is advised.';
+  else if (params.level === 'medium') summary = 'Some network anomalies were found. This is common on corporate or public Wi-Fi but may impact privacy.';
+  else if (params.level === 'low') summary = 'Minor network inconsistencies were detected, though your connection is likely safe for general use.';
+
+  return { summary, groups };
 }
 
 export function classifyDualPathIntegrity(variants: DualPathVariantOutcome[]): Finding[] {
@@ -380,7 +457,7 @@ export function parseWebrtcCandidate(candidate: string): { type?: string; addres
   const address = tokens[4];
   return {
     type,
-    addressHint: type === 'srflx' && address ? toAddressHint(address) : undefined
+    addressHint: (type === 'srflx' || type === 'host') && address ? toAddressHint(address) : undefined
   };
 }
 
@@ -394,12 +471,12 @@ function toAddressHint(address: string): string {
 }
 
 async function runWebrtcProbe(stunUrls: string[], timeoutMs: number): Promise<{
-  status: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>;
+  status: ProbeStatus<{ srflxCandidateCount: number; hostCandidateCount: number; hint?: string }>;
   skippedReason?: string;
 }> {
   if (typeof RTCPeerConnection === 'undefined') {
     return {
-      status: { state: 'skipped', details: { srflxCandidateCount: 0 } },
+      status: { state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } },
       skippedReason: 'WebRTC unavailable in this browser/runtime'
     };
   }
@@ -407,9 +484,10 @@ async function runWebrtcProbe(stunUrls: string[], timeoutMs: number): Promise<{
   return new Promise((resolve) => {
     const pc = new RTCPeerConnection({ iceServers: stunUrls.map((url) => ({ urls: url })) });
     let srflxHints: string[] = [];
+    let hostCount = 0;
     let done = false;
 
-    const finish = (status: ProbeStatus<{ srflxCandidateCount: number; hint?: string }>, skippedReason?: string) => {
+    const finish = (status: ProbeStatus<{ srflxCandidateCount: number; hostCandidateCount: number; hint?: string }>, skippedReason?: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -420,28 +498,29 @@ async function runWebrtcProbe(stunUrls: string[], timeoutMs: number): Promise<{
     pc.createDataChannel('edgecheck');
     pc.onicecandidate = (event) => {
       if (!event.candidate) {
-        if (!srflxHints.length) {
-          finish({ state: 'skipped', details: { srflxCandidateCount: 0 } }, 'no srflx candidates / STUN blocked');
+        if (!srflxHints.length && hostCount === 0) {
+          finish({ state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } }, 'no candidates gathered');
           return;
         }
-        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hint: srflxHints[0] } });
+        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hostCandidateCount: hostCount, hint: srflxHints[0] } });
         return;
       }
       const parsed = parseWebrtcCandidate(event.candidate.candidate);
       if (parsed.type === 'srflx' && parsed.addressHint) srflxHints.push(parsed.addressHint);
+      if (parsed.type === 'host') hostCount++;
     };
 
     const timer = setTimeout(() => {
-      if (!srflxHints.length) {
-        finish({ state: 'skipped', details: { srflxCandidateCount: 0 } }, 'no srflx candidates / STUN blocked');
+      if (!srflxHints.length && hostCount === 0) {
+        finish({ state: 'skipped', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } }, 'no candidates gathered');
       } else {
-        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hint: srflxHints[0] } });
+        finish({ state: 'ok', details: { srflxCandidateCount: srflxHints.length, hostCandidateCount: hostCount, hint: srflxHints[0] } });
       }
     }, timeoutMs);
 
     pc.createOffer()
       .then((offer) => pc.setLocalDescription(offer))
-      .catch(() => finish({ state: 'error', details: { srflxCandidateCount: 0 } }, 'WebRTC ICE gathering failed'));
+      .catch(() => finish({ state: 'error', details: { srflxCandidateCount: 0, hostCandidateCount: 0 } }, 'WebRTC ICE gathering failed'));
   });
 }
 
@@ -450,11 +529,15 @@ function generateIndicators(params: {
   diagPrivacyRelay?: CaptivePortalEvidence['diagPrivacyRelay'];
   proxyMarkers: string[];
   webrtcHint?: string;
-  mode: EdgeCheckMode;
-  allowWebrtc: boolean;
   dualPathPolicyMediationLikely: boolean;
   nxDomainHijackDetected: boolean;
   includeMatchedRuleIds: boolean;
+  quicProbe?: { nextHopProtocol: string; isH3: boolean };
+  webrtcProbe?: { hostCandidateCount: number; srflxCandidateCount: number };
+  mode: EdgeCheckMode;
+  allowWebrtc: boolean;
+  detectedSecurityServices?: Array<{ header: string; service: string }>;
+  nxDomainRedirectIp?: string;
 }): EdgeCheckReport['indicators'] {
   const indicators: EdgeCheckReport['indicators'] = {};
 
@@ -463,6 +546,29 @@ function generateIndicators(params: {
   if (params.networkContext?.networkType === 'corporate') {
     managedScore += 2;
     managedReasonCodes.push('NETWORK_TYPE_CORPORATE');
+  }
+
+  if (params.quicProbe && !params.quicProbe.isH3 && params.mode === 'deep') {
+    // Non-H3 in deep mode when testing against H3 endpoint is a signal
+    managedScore += 1;
+    managedReasonCodes.push('QUIC_UDP_DOWNGRADE');
+    indicators.quicDowngradeDetected = { detected: true, confidence: 0.65 };
+  } else {
+    indicators.quicDowngradeDetected = { detected: false, confidence: 0.2 };
+  }
+
+  if (params.webrtcProbe && params.webrtcProbe.hostCandidateCount === 0 && params.mode === 'deep') {
+    managedScore += 1;
+    managedReasonCodes.push('MDNS_LAN_ISOLATION');
+    indicators.mDNSIsolationDetected = { detected: true, confidence: 0.7 };
+  } else {
+    indicators.mDNSIsolationDetected = { detected: false, confidence: 0.1 };
+  }
+
+  // Basic TLS check: browsers should support TLS 1.3
+  if (params.networkContext?.tlsVersion && params.networkContext.tlsVersion !== 'TLSv1.3') {
+    managedScore += 1;
+    managedReasonCodes.push('TLS_VERSION_DOWNGRADE');
   }
   if (params.dualPathPolicyMediationLikely) {
     managedScore += 2;
@@ -475,11 +581,53 @@ function generateIndicators(params: {
   if (params.nxDomainHijackDetected) {
     managedReasonCodes.push('DNS_TAMPERING_SIGNAL');
   }
+
+  // --- Security service header signals ---
+  const highConfidenceServices = (params.detectedSecurityServices ?? []).filter((s) => {
+    // Proxy/Zscaler/Netskope/Umbrella/PAN headers are definitive corporate service signals
+    const strong = ['Zscaler', 'Netskope', 'Cisco Umbrella', 'Palo Alto GlobalProtect', 'Symantec/Broadcom Proxy', 'Cloudflare WARP'];
+    return strong.includes(s.service);
+  });
+  if (highConfidenceServices.length > 0) {
+    managedScore += 2;
+    managedReasonCodes.push('SECURITY_SERVICE_HEADER_DETECTED');
+  } else if ((params.detectedSecurityServices ?? []).length > 0) {
+    managedScore += 1;
+    managedReasonCodes.push('PROXY_HEADER_DETECTED');
+  }
+
+  // --- DNS interception detection ---
+  const UMBRELLA_PREFIXES = ['146.112.', '208.67.'];
+  const ZSCALER_KEYWORD = 'zscaler';
+  let dnsInterceptionInfo: { detected: boolean; service?: string; confidence: number; reasonCode?: string } = { detected: false, confidence: 0 };
+  if (params.nxDomainRedirectIp) {
+    if (UMBRELLA_PREFIXES.some((prefix) => params.nxDomainRedirectIp!.startsWith(prefix))) {
+      dnsInterceptionInfo = { detected: true, service: 'Cisco Umbrella', confidence: 0.9, reasonCode: 'UMBRELLA_NXDOMAIN_REDIRECT' };
+      managedScore += 3;
+      managedReasonCodes.push('UMBRELLA_NXDOMAIN_REDIRECT');
+    } else if (params.nxDomainRedirectIp.includes(ZSCALER_KEYWORD)) {
+      dnsInterceptionInfo = { detected: true, service: 'Zscaler', confidence: 0.85, reasonCode: 'ZSCALER_NXDOMAIN_REDIRECT' };
+      managedScore += 3;
+      managedReasonCodes.push('ZSCALER_NXDOMAIN_REDIRECT');
+    }
+  }
+
   indicators.managedNetworkLikely = {
     level: managedScore >= 4 ? 'high' : managedScore >= 2 ? 'medium' : managedScore >= 1 ? 'low' : 'none',
     confidence: managedScore >= 4 ? 0.85 : managedScore >= 2 ? 0.7 : managedScore >= 1 ? 0.45 : 0.25,
     reasonCodes: managedReasonCodes.length ? managedReasonCodes : ['NO_MATCH']
   };
+
+  // Populate new indicators
+  if (dnsInterceptionInfo.detected) {
+    indicators.dnsInterceptionDetected = dnsInterceptionInfo;
+  }
+  if (params.detectedSecurityServices && params.detectedSecurityServices.length > 0) {
+    indicators.detectedSecurityServices = params.detectedSecurityServices.map((s) => ({
+      ...s,
+      confidence: highConfidenceServices.some((h) => h.header === s.header) ? 0.9 : 0.5
+    }));
+  }
 
   if (params.diagPrivacyRelay?.level) {
     indicators.privacyRelayLikely = {

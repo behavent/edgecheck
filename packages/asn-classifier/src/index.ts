@@ -1,8 +1,8 @@
-import hostingRules from '../data/providers.hosting.json';
-import residentialRules from '../data/providers.residential.json';
-import mobileRules from '../data/providers.mobile.json';
-import corporateRules from '../data/providers.corporate.json';
-import privacyRelayRules from '../data/providers.privacyRelay.json';
+import hostingRules from './data/providers.hosting.json';
+import residentialRules from './data/providers.residential.json';
+import mobileRules from './data/providers.mobile.json';
+import corporateRules from './data/providers.corporate.json';
+import privacyRelayRules from './data/providers.privacyRelay.json';
 import type { NetworkType } from '@edgecheck/types';
 
 export type PrivacyRelayLevel = 'none' | 'low' | 'medium' | 'high';

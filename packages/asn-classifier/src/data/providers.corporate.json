@@ -1,0 +1,133 @@
+[
+  {
+    "id": "ZSCALER_CORP",
+    "priority": 95,
+    "match": {
+      "asnIn": [
+        40207
+      ],
+      "orgContains": [
+        "zscaler"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.85,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY",
+      "ASN_ZSCALER"
+    ]
+  },
+  {
+    "id": "NETSKOPE_CORP",
+    "priority": 95,
+    "match": {
+      "asnIn": [
+        55256
+      ],
+      "orgContains": [
+        "netskope"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.85,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY",
+      "ASN_NETSKOPE"
+    ]
+  },
+  {
+    "id": "CISCO_UMBRELLA_CORP",
+    "priority": 93,
+    "match": {
+      "asnIn": [
+        22612
+      ],
+      "orgContains": [
+        "opendns"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.80,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY",
+      "ASN_CISCO_UMBRELLA"
+    ]
+  },
+  {
+    "id": "PALO_ALTO_CORP",
+    "priority": 92,
+    "match": {
+      "asnIn": [
+        62044
+      ],
+      "orgContains": [
+        "palo alto"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.75,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY",
+      "ASN_PALO_ALTO_PRISMA"
+    ]
+  },
+  {
+    "id": "FORTINET_CORP",
+    "priority": 90,
+    "match": {
+      "orgContains": [
+        "fortinet",
+        "fortigate"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.6,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY"
+    ]
+  },
+  {
+    "id": "CISCO_CORP",
+    "priority": 85,
+    "match": {
+      "orgContains": [
+        "cisco",
+        "umbrella"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY"
+    ]
+  },
+  {
+    "id": "BLUECOAT_CORP",
+    "priority": 85,
+    "match": {
+      "orgContains": [
+        "blue coat",
+        "broadcom"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY"
+    ]
+  },
+  {
+    "id": "CHECKPOINT_CORP",
+    "priority": 80,
+    "match": {
+      "orgContains": [
+        "check point"
+      ]
+    },
+    "networkType": "corporate",
+    "confidence": 0.55,
+    "reasonCodes": [
+      "CORP_SECURITY_GATEWAY"
+    ]
+  }
+]

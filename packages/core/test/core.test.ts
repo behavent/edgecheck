@@ -185,6 +185,53 @@ describe('runEdgeCheck', () => {
     vi.unstubAllGlobals();
   });
 
+  it('detects QUIC downgrade and mDNS isolation in deep mode', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dns.google') || url.includes('cloudflare-dns.com')) return dohResponse();
+      return {
+        status: 200,
+        ok: true,
+        redirected: false,
+        url,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({
+          ok: true,
+          edgecheck: {
+            network: { networkType: 'residential', tlsVersion: 'TLSv1.2' }
+          }
+        })
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock as any);
+
+    const perfMock = {
+      getEntriesByName: vi.fn().mockReturnValue([{ nextHopProtocol: 'http/1.1' }])
+    };
+    vi.stubGlobal('performance', perfMock as any);
+
+    const pcMock = vi.fn().mockImplementation(() => ({
+      createDataChannel: vi.fn(),
+      createOffer: vi.fn().mockResolvedValue({}),
+      setLocalDescription: vi.fn().mockResolvedValue({}),
+      close: vi.fn(),
+      onicecandidate: null
+    }));
+    vi.stubGlobal('RTCPeerConnection', pcMock);
+
+    const report = await runEdgeCheck({
+      canaryDomain: 'canary.example',
+      diagEndpoint: 'https://diag.example/v1/ping',
+      policy: { mode: 'deep' }
+    });
+
+    expect(report.indicators?.quicDowngradeDetected?.detected).toBe(true);
+    expect(report.indicators?.mDNSIsolationDetected?.detected).toBe(true);
+    expect(report.probes.quic.details.nextHopProtocol).toBe('http/1.1');
+
+    vi.unstubAllGlobals();
+  });
+
   it('supports optional integration test against real diag', async () => {
     if (process.env.EDGECHK_INTEGRATION !== '1') return;
     const report = await runEdgeCheck({
@@ -244,6 +291,10 @@ describe('WebRTC helpers', () => {
     expect(parsed.type).toBe('srflx');
     expect(parsed.addressHint).toBe('203.0.x.x');
     expect(parsed.addressHint).not.toContain('113.24');
+  });
+
+  it('detects mDNS isolation when no local candidates provided', () => {
+    // This is tested via indicators in runEdgeCheck tests
   });
 });
 

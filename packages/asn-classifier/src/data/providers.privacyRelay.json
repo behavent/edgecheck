@@ -1,0 +1,158 @@
+[
+  {
+    "id": "MULLVAD",
+    "match": {
+      "orgContains": [
+        "mullvad"
+      ],
+      "priority": 95
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.9,
+    "reasonCodes": [
+      "PRIVACY_RELAY_PROVIDER_KEYWORD"
+    ]
+  },
+  {
+    "id": "TOR_EXIT",
+    "match": {
+      "orgRegex": [
+        "\\btor\\b"
+      ],
+      "priority": 90
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.86,
+    "reasonCodes": [
+      "PRIVACY_RELAY_TOR_KEYWORD"
+    ]
+  },
+  {
+    "id": "CLOUDFLARE_WARP",
+    "priority": 92,
+    "match": {
+      "asnIn": [
+        13335
+      ],
+      "orgContains": [
+        "cloudflare"
+      ]
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.75,
+    "reasonCodes": [
+      "ASN_CLOUDFLARE_WARP"
+    ]
+  },
+  {
+    "id": "ZSCALER",
+    "priority": 93,
+    "match": {
+      "asnIn": [
+        40207
+      ]
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.85,
+    "reasonCodes": [
+      "ASN_ZSCALER"
+    ]
+  },
+  {
+    "id": "NETSKOPE",
+    "priority": 93,
+    "match": {
+      "asnIn": [
+        55256
+      ],
+      "orgContains": [
+        "netskope"
+      ]
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.85,
+    "reasonCodes": [
+      "ASN_NETSKOPE"
+    ]
+  },
+  {
+    "id": "CISCO_UMBRELLA",
+    "priority": 92,
+    "match": {
+      "asnIn": [
+        22612
+      ],
+      "orgContains": [
+        "opendns"
+      ]
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.80,
+    "reasonCodes": [
+      "ASN_CISCO_UMBRELLA"
+    ]
+  },
+  {
+    "id": "PALO_ALTO_PRISMA",
+    "priority": 91,
+    "match": {
+      "asnIn": [
+        62044
+      ],
+      "orgContains": [
+        "palo alto"
+      ]
+    },
+    "privacyRelayLikely": "high",
+    "confidence": 0.75,
+    "reasonCodes": [
+      "ASN_PALO_ALTO_PRISMA"
+    ]
+  },
+  {
+    "id": "KNOWN_PRIVACY_RELAY_KEYWORDS",
+    "priority": 80,
+    "match": {
+      "orgContains": [
+        "vpn",
+        "wireguard",
+        "openvpn",
+        "proxy",
+        "tunnel"
+      ]
+    },
+    "privacyRelayLikely": "medium",
+    "confidence": 0.5,
+    "reasonCodes": [
+      "PRIVACY_RELAY_KEYWORD"
+    ]
+  },
+  {
+    "id": "CLOUDFLARE_WARP_HINT",
+    "priority": 70,
+    "match": {
+      "orgContains": [
+        "cloudflare"
+      ]
+    },
+    "privacyRelayLikely": "low",
+    "confidence": 0.55,
+    "reasonCodes": [
+      "PRIVACY_RELAY_POSSIBLE"
+    ]
+  },
+  {
+    "id": "AWS_EGRESS_HINT",
+    "priority": 60,
+    "match": {
+      "orgContains": [
+        "amazon"
+      ]
+    },
+    "privacyRelayLikely": "low",
+    "confidence": 0.4,
+    "reasonCodes": [
+      "PRIVACY_RELAY_POSSIBLE"
+    ]
+  }
+]
