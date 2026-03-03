@@ -1,0 +1,85 @@
+name: "Bug report"
+description: "Report a problem with EdgeCheck or the reference diag/example UI"
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please include as much detail as you can, with secrets and domains redacted where needed.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What went wrong? A clear and concise description of the problem.
+      placeholder: |
+        When I run EdgeCheck in <browser>, I see...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, OS, and how you are running EdgeCheck.
+      placeholder: |
+        - Browser (and version):
+        - OS:
+        - Using example Next.js app or custom integration?
+        - Using self-hosted diag endpoint or public demo?
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: EdgeCheck configuration
+      description: Config used for the run (redact domains or IPs if needed).
+      placeholder: |
+        {
+          "canaryDomain": "canary.example.com",
+          "diagEndpoint": "https://diag.example.com/v1/ping",
+          "policy": { "mode": "deep", "allowWebrtc": true, "disableOnCorporate": true },
+          ...
+        }
+    validations:
+      required: false
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect EdgeCheck to report?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What did EdgeCheck actually report?
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: EdgeCheck report JSON
+      description: Paste the JSON report if possible (redact domains, IPs, and any sensitive identifiers).
+      render: json
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to trigger the issue.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: false
+

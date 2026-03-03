@@ -1,0 +1,58 @@
+name: "Feature request"
+description: "Suggest an idea or improvement for EdgeCheck"
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement. Feature requests that include concrete example configs and reports are easiest to assess.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What would you like EdgeCheck to be able to do?
+      placeholder: |
+        I’d like EdgeCheck to detect / explain / support...
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: Why is this feature useful? What problem does it solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / usage
+      description: Browser, OS, and how you are using EdgeCheck.
+      placeholder: |
+        - Browser (and version):
+        - OS:
+        - Using example Next.js app or custom integration?
+        - Using self-hosted diag endpoint or public demo?
+    validations:
+      required: false
+
+  - type: textarea
+    id: examples
+    attributes:
+      label: Example config and/or report
+      description: Optional examples of how you’d configure or expect the feature to behave (redact domains and IPs as needed).
+      render: json
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any alternative solutions or workarounds you’ve tried.
+    validations:
+      required: false
+
