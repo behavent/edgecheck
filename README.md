@@ -80,6 +80,16 @@ node scripts/setup-demo.mjs
 cd examples/nextjs && pnpm dev
 ```
 
+## Contributing
+
+Contributions are very welcome. A few good starting points:
+
+- Improvements to detection heuristics (DNS, captive portal, managed networks, privacy relay/VPN indicators).
+- Better explanations and UX in the example Next.js UI.
+- Documentation and examples for integrating `@edgecheck/core` in different stacks.
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup instructions, coding guidelines, and how to propose changes.
+
 Environment variables:
 - `NEXT_PUBLIC_EDGECHK_CANARY_DOMAIN`
 - `NEXT_PUBLIC_EDGECHK_DIAG_ENDPOINT`
